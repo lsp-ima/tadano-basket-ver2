@@ -3501,7 +3501,7 @@ function hcRenderSet(){
   document.getElementById('hcSetChips').innerHTML=HC_SETS.map(x=>'<span class="oo1-chip '+(x.id===hcSetId?'on':'')+'" onclick="hcPickSet(\''+x.id+'\')">'+x.tab+'</span>').join('');
   document.getElementById('hcHint').textContent=S.hint;
   const v=document.getElementById('hcVideo'); v.className='hc-video'+(S.short?' short':'');
-  v.innerHTML='<iframe src="https://www.youtube-nocookie.com/embed/'+S.video+'" title="'+S.vtitle+'" loading="lazy" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe>';
+  if(v.dataset.vid!==S.video){ v.dataset.vid=S.video; v.innerHTML='<iframe src="https://www.youtube-nocookie.com/embed/'+S.video+'" title="'+S.vtitle+'" loading="lazy" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe>'; } // 同じ動画なら入れ替えない(見ている途中で止まらない)
   document.getElementById('hcHow').innerHTML=S.how.map(t=>'<li>'+t+'</li>').join('');
   document.getElementById('hcTips').innerHTML=S.tips;
   document.getElementById('hcTimerH').textContent='⏱ '+S.sec+'秒タイマー';
