@@ -399,6 +399,7 @@ canvas{display:block;border-radius:var(--radius);touch-action:none;box-shadow:va
 .oo1-bar{height:7px;border-radius:99px;background:var(--line-soft);margin-top:8px;overflow:hidden}
 .oo1-bar i{display:block;height:100%;border-radius:99px;background:var(--grad-orange);transition:width .5s cubic-bezier(.3,.7,.4,1)}
 .hc-video{position:relative;width:100%;aspect-ratio:16/9;border-radius:var(--radius-sm);overflow:hidden;background:#000}
+.hc-video.short{aspect-ratio:9/16;max-width:300px;margin:0 auto}
 .hc-video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 .hc-how{margin:12px 0 0;padding-left:20px;font-size:13px;line-height:1.75}
 .hc-how li{margin:3px 0}
@@ -883,25 +884,21 @@ async function bDataSave(key, value){
 
 <div class="main-pane" id="pane-hc">
   <div class="board-topbar"><h2>ハンドリングチャレンジ</h2></div>
-  <div class="b-hint">頭・腰・膝のまわりで、右まわし・左まわしをそれぞれ24秒。何回まわせるかのチャレンジです。</div>
+  <div class="oo1-chips" id="hcSetChips" style="margin:0 0 10px"></div>
+  <div class="b-hint" id="hcHint"></div>
   <div class="oo1-card">
     <h2>🎬 お手本とやり方</h2>
-    <div class="hc-video"><iframe src="https://www.youtube-nocookie.com/embed/zIwrU466R78" title="ボール回し(頭・腰・足)" loading="lazy" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
-    <ol class="hc-how">
-      <li>種目は6つ。頭・腰・膝のまわりを、右まわしと左まわしで1回ずつやります。</li>
-      <li>自分の名前を選び、タイマーで種目を選んでスタート。ブザーが鳴るまでの24秒で、何周まわせたかを数えます。1周で1回です。</li>
-      <li>落としたら拾って続けてOK。それまでの回数はそのまま数えます。</li>
-      <li>終わったら回数を入れて「記録する」。</li>
-    </ol>
+    <div class="hc-video" id="hcVideo"></div>
+    <ol class="hc-how" id="hcHow"></ol>
     <button class="hc-go" style="margin-top:12px;background:var(--panel);border:1.5px solid var(--accent-line);color:var(--accent)" onclick="hcHowto()">📱 アプリの使い方を動画で見る</button>
-    <div class="hc-tips"><b>コツ</b>　両手でキャッチするのは体の前と後ろだけ。手首を使って、ボールを下からすくうように回します。落とさないことより、速く回すことを意識してください。</div>
+    <div class="hc-tips" id="hcTips"></div>
   </div>
   <div class="oo1-card">
     <h2>🙋 自分の名前</h2>
     <div class="oo1-chips" id="hcMeChips"><div class="b-empty" style="padding:6px 0">読み込み中…</div></div>
   </div>
   <div class="oo1-card">
-    <h2>⏱ 24秒タイマー</h2>
+    <h2 id="hcTimerH">⏱ 24秒タイマー</h2>
     <div class="oo1-chips" id="hcEvChips"></div>
     <div class="hc-timer" id="hcTime">24</div>
     <div class="hc-sub" id="hcTimerSub">スタートを押すと3秒後に始まります</div>
@@ -3396,10 +3393,30 @@ window.addEventListener('pageshow',()=>setTimeout(appUpdateCheck,1500));
 setInterval(appUpdateCheck,30*60*1000);
 
 /* ===== ハンドリングチャレンジ(24秒で何回まわせるか) ===== */
-const HC_PARTS=[['head','頭'],['waist','腰'],['knee','膝']], HC_DIRS=[['r','右'],['l','左']];
-const HC_EVS=[]; HC_PARTS.forEach(p=>HC_DIRS.forEach(d=>HC_EVS.push([p[0]+'_'+d[0], p[1]+' '+d[1]+'まわし'])));
-const HC_SEC=24;
-let hcRecs=[], hcEv='head_r', hcSort='', hcMe=safeLSget('hcMe')||null, hcTimer=null, hcAudio=null;
+// 画面上部の切替タブ=セット。種目キーは全セット共通で保存するので、既存の記録(head_r など)はそのまま読める
+const HC_HOW_COMMON=['自分の名前を選び、タイマーで種目を選んでスタート。ブザーが鳴るまでの{S}秒で、何回できたかを数えます。','落としたら拾って続けてOK。それまでの回数はそのまま数えます。','終わったら回数を入れて「記録する」。'];
+const HC_SETS=[
+  {id:'ball',tab:'ボール回し',sec:24,video:'zIwrU466R78',vtitle:'ボール回し(頭・腰・足)',
+   hint:'頭・腰・膝のまわりで、右まわし・左まわしをそれぞれ24秒。何回まわせるかのチャレンジです。',
+   how:['種目は6つ。頭・腰・膝のまわりを、右まわしと左まわしで1回ずつやります。','自分の名前を選び、タイマーで種目を選んでスタート。ブザーが鳴るまでの24秒で、何周まわせたかを数えます。1周で1回です。','落としたら拾って続けてOK。それまでの回数はそのまま数えます。','終わったら回数を入れて「記録する」。'],
+   tips:'<b>コツ</b>　両手でキャッチするのは体の前と後ろだけ。手首を使って、ボールを下からすくうように回します。落とさないことより、速く回すことを意識してください。',
+   cols:[['右まわし','右'],['左まわし','左']], rows:[['頭',['head_r','head_l']],['腰',['waist_r','waist_l']],['膝',['knee_r','knee_l']]]},
+  {id:'foot',tab:'片足・8の字',sec:20,video:'ebwMuKavQpY',short:true,vtitle:'ボール回し(片足・8の字)',
+   hint:'右足・左足の片足まわし(右まわし・左まわし)と、8の字(前回し・後ろ回し)を、それぞれ20秒。何回できるかのチャレンジです。',
+   how:['種目は6つ。右足・左足の右まわし・左まわしと、8の字の前回し・後ろ回しを、1回ずつやります。'].concat(HC_HOW_COMMON.map(x=>x.replace('{S}','20'))),
+   tips:'<b>ねらい</b>　レッグスルーにつながる練習です。足の間を通すボールを、両手でしっかり受けましょう。',
+   cols:[['回数','']], rows:[['右足 右まわし',['foot_r_r']],['右足 左まわし',['foot_r_l']],['左足 右まわし',['foot_l_r']],['左足 左まわし',['foot_l_l']],['8の字 前回し',['eight_f']],['8の字 後ろ回し',['eight_b']]]},
+  {id:'five',tab:'5種目',sec:20,video:'1PDxiggqtSU',short:true,vtitle:'ハンドリング(家でもできる5種目)',
+   hint:'両手タップ・片手タップ・アーチシュート・ハンドラップ・リバウンドキャッチを、それぞれ20秒。何回できるかのチャレンジです。',
+   how:['種目は5つ。動画の順に、1種目ずつやります。'].concat(HC_HOW_COMMON.map(x=>x.replace('{S}','20'))),
+   tips:'<b>⚠ アーチシュート</b>　ボールが壁や天井に当たることがあります。やる場所はご家族と相談して決めてください。ベッドに座ってやる方法もあります。',
+   cols:[['回数','']], rows:[['両手タップ',['tap2']],['片手タップ',['tap1']],['アーチシュート',['arch']],['ハンドラップ',['wrap']],['リバウンドキャッチ',['rebound']]]}
+];
+const HC_EVS=[]; // [キー, 名前, 表の見出し]
+HC_SETS.forEach(s=>{ s.evs=[]; s.rows.forEach(r=>r[1].forEach((k,i)=>{ const c=s.cols[i], one=s.cols.length===1||r[1].length===1, e=[k, one?r[0]:r[0]+' '+c[0], one?r[0]:r[0]+'<br>'+c[1]]; s.evs.push(e); HC_EVS.push(e); })); });
+let hcSetId=safeLSget('hcSet'); if(!HC_SETS.some(s=>s.id===hcSetId)) hcSetId='ball';
+function hcSetObj(){ return HC_SETS.find(s=>s.id===hcSetId); }
+let hcRecs=[], hcEv=hcSetObj().evs[0][0], hcSort='', hcMe=safeLSget('hcMe')||null, hcTimer=null, hcAudio=null;
 function hcEvName(k){ const e=HC_EVS.find(x=>x[0]===k); return e?e[1]:k; }
 function hcToday(){ const n=new Date(); return n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-'+String(n.getDate()).padStart(2,'0'); }
 // 記録は1人1キー(hc_<選手ID>)に [種目,回数,日付,時刻] の配列で保存。全員で同じキーを書き換えると同時に押した子の記録が消えるため
@@ -3457,9 +3474,9 @@ let hcInputsDone=false;
 async function hcOpen(){
   const di=document.getElementById('hcDate'); di.max=hcToday();
   if(!hcDateTouched||!di.value) di.value=hcToday(); // ふだんは開いた日の日付に自動で合わせる
-  hcRenderEvChips(); hcRenderVoiceChips();
-  try{ if(!hcAudio) hcAudio=new (window.AudioContext||window.webkitAudioContext)(); hcVoiceLoad(); }catch(e){}
   if(!hcInputsDone){ hcRenderInputs(); hcInputsDone=true; }
+  hcRenderSet(); hcRenderVoiceChips();
+  try{ if(!hcAudio) hcAudio=new (window.AudioContext||window.webkitAudioContext)(); hcVoiceLoad(); }catch(e){}
   if(!roster) await loadRoster();
   hcRenderMe();
   let ok=false;
@@ -3468,12 +3485,34 @@ async function hcOpen(){
   hcRenderMine(); hcRenderAll();
   if(hcLoadErr) toast('⚠️ 一部の記録を読み込めませんでした。開き直してください');
 }
+function hcPad(S,r){ return '<span></span>'.repeat(S.cols.length-r[1].length); }
+function hcGridStyle(S){ return 'grid-template-columns:1fr'+' 84px'.repeat(S.cols.length); }
 function hcRenderEvChips(){
-  document.getElementById('hcEvChips').innerHTML=HC_EVS.map(e=>'<span class="oo1-chip '+(e[0]===hcEv?'on':'')+'" onclick="if(!hcTimer){hcEv=\''+e[0]+'\';hcRenderEvChips()}">'+e[1]+'</span>').join('');
+  document.getElementById('hcEvChips').innerHTML=hcSetObj().evs.map(e=>'<span class="oo1-chip '+(e[0]===hcEv?'on':'')+'" onclick="if(!hcTimer){hcEv=\''+e[0]+'\';hcRenderEvChips()}">'+e[1]+'</span>').join('');
 }
+// 入力欄は全セット分を作って、いまのセットだけ見せる(タブを切り替えても入力途中の数字が消えない)
 function hcRenderInputs(){
-  document.getElementById('hcInputs').innerHTML='<div class="hc-grid"><span></span><span class="h">右まわし</span><span class="h">左まわし</span>'+
-    HC_PARTS.map(p=>'<span class="p">'+p[1]+'</span>'+HC_DIRS.map(d=>'<input type="number" inputmode="numeric" min="0" max="99" id="hcIn_'+p[0]+'_'+d[0]+'" placeholder="回">').join('')).join('')+'</div>';
+  document.getElementById('hcInputs').innerHTML=HC_SETS.map(S=>'<div class="hc-grid" data-set="'+S.id+'" style="'+hcGridStyle(S)+'"><span></span>'+S.cols.map(c=>'<span class="h">'+c[0]+'</span>').join('')+
+    S.rows.map(r=>'<span class="p">'+r[0]+'</span>'+r[1].map(k=>'<input type="number" inputmode="numeric" min="0" max="99" id="hcIn_'+k+'" placeholder="回">').join('')+hcPad(S,r)).join('')+'</div>').join('');
+}
+function hcRenderSet(){
+  const S=hcSetObj();
+  if(!S.evs.some(e=>e[0]===hcEv)) hcEv=S.evs[0][0];
+  document.getElementById('hcSetChips').innerHTML=HC_SETS.map(x=>'<span class="oo1-chip '+(x.id===hcSetId?'on':'')+'" onclick="hcPickSet(\''+x.id+'\')">'+x.tab+'</span>').join('');
+  document.getElementById('hcHint').textContent=S.hint;
+  const v=document.getElementById('hcVideo'); v.className='hc-video'+(S.short?' short':'');
+  v.innerHTML='<iframe src="https://www.youtube-nocookie.com/embed/'+S.video+'" title="'+S.vtitle+'" loading="lazy" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe>';
+  document.getElementById('hcHow').innerHTML=S.how.map(t=>'<li>'+t+'</li>').join('');
+  document.getElementById('hcTips').innerHTML=S.tips;
+  document.getElementById('hcTimerH').textContent='⏱ '+S.sec+'秒タイマー';
+  document.querySelectorAll('#hcInputs .hc-grid').forEach(g=>{ g.style.display=g.dataset.set===S.id?'':'none'; });
+  if(!hcTimer) hcSetTime(S.sec);
+  hcRenderEvChips();
+}
+function hcPickSet(id){
+  if(hcTimer){ toast('タイマーを止めてから切り替えてください'); return; }
+  hcSetId=id; try{localStorage.setItem('hcSet',id);}catch(e){}
+  hcCalSel=null; hcSort=''; hcRenderSet(); hcRenderMine(); hcRenderAll();
 }
 function hcRenderMe(){
   const box=document.getElementById('hcMeChips'), list=roster||[];
@@ -3485,17 +3524,17 @@ function hcBest(pid,ev){ let b=-1; hcRecs.forEach(r=>{ if(r.pid===pid&&r.ev===ev
 function hcRenderMine(){
   const box=document.getElementById('hcMine');
   if(!hcMe||!(roster||[]).some(p=>p.id===hcMe)){ box.innerHTML='<div class="b-empty">名前を選ぶと表示されます。</div>'; return; }
-  const mine=hcRecs.filter(r=>r.pid===hcMe);
-  let html='<div class="hc-grid"><span></span><span class="h">右まわし</span><span class="h">左まわし</span>'+
-    HC_PARTS.map(p=>'<span class="p">'+p[1]+'</span>'+HC_DIRS.map(d=>{
-      const ev=p[0]+'_'+d[0], last=mine.filter(r=>r.ev===ev).sort((a,b)=>b.ts-a.ts)[0], b=hcBest(hcMe,ev);
+  const S=hcSetObj(), sev=S.evs.map(e=>e[0]), mine=hcRecs.filter(r=>r.pid===hcMe&&sev.includes(r.ev));
+  let html='<div class="hc-grid" style="'+hcGridStyle(S)+'"><span></span>'+S.cols.map(c=>'<span class="h">'+c[0]+'</span>').join('')+
+    S.rows.map(p=>'<span class="p">'+p[0]+'</span>'+p[1].map(ev=>{
+      const last=mine.filter(r=>r.ev===ev).sort((a,b)=>b.ts-a.ts)[0], b=hcBest(hcMe,ev);
       return '<span class="c">'+(b>=0?'ベスト '+b:'-')+'<small>前回 '+(last?last.n:'-')+'</small></span>';
-    }).join('')).join('')+'</div>';
+    }).join('')+hcPad(S,p)).join('')+'</div>';
   const days={}; mine.forEach(r=>{ const k=r.d||''; days[k]=days[k]||{}; if(!(r.ev in days[k])||r.n>days[k][r.ev]) days[k][r.ev]=r.n; });
   const dl=Object.keys(days).sort().reverse();
   html+=hcCalHtml(days);
-  if(dl.length) html+='<label class="oo1-fl" style="margin-top:14px">日ごとの推移(その日のいちばん良い回数・★は自己ベスト)</label><div style="overflow-x:auto"><table class="hc-all"><tr><th style="text-align:left">日付</th>'+HC_PARTS.map(p=>HC_DIRS.map(d=>'<th>'+p[1]+'<br>'+d[1]+'</th>').join('')).join('')+'</tr>'+
-    dl.map(k=>'<tr><td class="nm">'+esc(k.slice(5).replace('-','/'))+'</td>'+HC_EVS.map(e=>{ const v=days[k][e[0]]; return '<td>'+(v===undefined?'<span style="color:var(--muted);font-weight:500">-</span>':v+(v===hcBest(hcMe,e[0])?'<span style="color:var(--accent)">★</span>':''))+'</td>'; }).join('')+'</tr>').join('')+'</table></div>';
+  if(dl.length) html+='<label class="oo1-fl" style="margin-top:14px">日ごとの推移(その日のいちばん良い回数・★は自己ベスト)</label><div style="overflow-x:auto"><table class="hc-all"><tr><th style="text-align:left">日付</th>'+S.evs.map(e=>'<th>'+e[2]+'</th>').join('')+'</tr>'+
+    dl.map(k=>'<tr><td class="nm">'+esc(k.slice(5).replace('-','/'))+'</td>'+S.evs.map(e=>{ const v=days[k][e[0]]; return '<td>'+(v===undefined?'<span style="color:var(--muted);font-weight:500">-</span>':v+(v===hcBest(hcMe,e[0])?'<span style="color:var(--accent)">★</span>':''))+'</td>'; }).join('')+'</tr>').join('')+'</table></div>';
   const hist=[...mine].sort((a,b)=>b.ts-a.ts).slice(0,12);
   if(hist.length) html+='<label class="oo1-fl" style="margin-top:14px">最近の入力(まちがえたら✕で消せます)</label>'+hist.map(r=>'<div class="hc-row"><span style="font-size:12px;color:var(--muted);width:44px">'+esc((r.d||'').slice(5).replace('-','/'))+'</span><span class="n">'+esc(hcEvName(r.ev))+'</span><span class="v">'+r.n+'回</span><button class="x" onclick="hcDel(\''+r.id+'\')">✕</button></div>').join('');
   box.innerHTML=html;
@@ -3512,7 +3551,7 @@ function hcCalHtml(days){
   g+='</div>';
   const cnt=Object.keys(days).filter(k=>k.slice(0,7)===hcCalYM).length;
   let detail='';
-  if(hcCalSel&&days[hcCalSel]) detail='<div class="hc-day"><b>'+(+hcCalSel.slice(5,7))+'/'+(+hcCalSel.slice(8,10))+' の記録</b><br>'+HC_EVS.filter(e=>e[0] in days[hcCalSel]).map(e=>esc(e[1])+' <b>'+days[hcCalSel][e[0]]+'回</b>').join('　')+'</div>';
+  if(hcCalSel&&days[hcCalSel]) detail='<div class="hc-day"><b>'+(+hcCalSel.slice(5,7))+'/'+(+hcCalSel.slice(8,10))+' の記録</b><br>'+hcSetObj().evs.filter(e=>e[0] in days[hcCalSel]).map(e=>esc(e[1])+' <b>'+days[hcCalSel][e[0]]+'回</b>').join('　')+'</div>';
   return '<div class="hc-cal-head"><button onclick="hcCalMove(-1)">‹</button><b>'+y+'年'+m+'月 <span style="font-size:11.5px;color:var(--muted);font-weight:700">練習した日 '+cnt+'日</span></b><button onclick="hcCalMove(1)">›</button></div>'+g+detail;
 }
 function hcCalMove(k){
@@ -3522,11 +3561,11 @@ function hcCalMove(k){
 function hcRenderAll(){
   const box=document.getElementById('hcAll'), list=roster||[];
   if(!list.length){ box.innerHTML='<div class="b-empty">メンバーが未登録です。</div>'; return; }
-  const best={}; hcRecs.forEach(r=>{ const k=r.pid+'|'+r.ev; if(!(k in best)||r.n>best[k]) best[k]=r.n; });
+  const S=hcSetObj(), best={}; hcRecs.forEach(r=>{ const k=r.pid+'|'+r.ev; if(!(k in best)||r.n>best[k]) best[k]=r.n; });
   const rows=[...list];
   if(hcSort) rows.sort((x,y)=>(best[y.id+'|'+hcSort]??-1)-(best[x.id+'|'+hcSort]??-1));
-  const head='<tr><th style="text-align:left" onclick="hcSort=\'\';hcRenderAll()">名前</th>'+HC_PARTS.map(p=>HC_DIRS.map(d=>{ const ev=p[0]+'_'+d[0]; return '<th class="'+(hcSort===ev?'on':'')+'" onclick="hcSort=\''+ev+'\';hcRenderAll()">'+p[1]+'<br>'+d[1]+'</th>'; }).join('')).join('')+'</tr>';
-  box.innerHTML='<table class="hc-all">'+head+rows.map(p=>'<tr class="'+(p.id===hcMe?'me':'')+'"><td class="nm">'+esc(p.name)+'</td>'+HC_EVS.map(e=>{ const v=best[p.id+'|'+e[0]]; return '<td>'+(v===undefined?'<span style="color:var(--muted);font-weight:500">-</span>':v)+'</td>'; }).join('')+'</tr>').join('')+'</table>';
+  const head='<tr><th style="text-align:left" onclick="hcSort=\'\';hcRenderAll()">名前</th>'+S.evs.map(e=>'<th class="'+(hcSort===e[0]?'on':'')+'" onclick="hcSort=\''+e[0]+'\';hcRenderAll()">'+e[2]+'</th>').join('')+'</tr>';
+  box.innerHTML='<table class="hc-all">'+head+rows.map(p=>'<tr class="'+(p.id===hcMe?'me':'')+'"><td class="nm">'+esc(p.name)+'</td>'+S.evs.map(e=>{ const v=best[p.id+'|'+e[0]]; return '<td>'+(v===undefined?'<span style="color:var(--muted);font-weight:500">-</span>':v)+'</td>'; }).join('')+'</tr>').join('')+'</table>';
 }
 function hcHowto(){
   showModal('<video src="hc-howto.mp4#t=0.5" controls playsinline preload="metadata" style="width:100%;max-height:72vh;border-radius:10px;background:#000"></video><div class="vl-mbtns"><button class="ok" onclick="closeModal()">閉じる</button></div>');
@@ -3538,7 +3577,7 @@ async function hcSave(){
   if(!hcDateTouched||!di.value) di.value=hcToday();
   const d=di.value, now=Date.now(), add=[];
   if(d>hcToday()){ toast('未来の日付には記録できません'); return; }
-  for(const e of HC_EVS){
+  for(const e of hcSetObj().evs){ // いま見えているタブの入力だけ保存する
     const el=document.getElementById('hcIn_'+e[0]), v=el.value.trim();
     if(v==='') continue;
     const n=Number(v);
@@ -3554,9 +3593,9 @@ async function hcSave(){
     hcSeq++;
     hcRecs=hcRecs.filter(r=>r.pid!==hcMe).concat(mine,add);
     if(!await bDataSave(hcKey(hcMe), hcPack(hcMe))){ hcRecs=hcRecs.filter(r=>!add.includes(r)); return; }
-    HC_EVS.forEach(e=>document.getElementById('hcIn_'+e[0]).value='');
+    hcSetObj().evs.forEach(e=>document.getElementById('hcIn_'+e[0]).value='');
     hcDateTouched=false; di.value=hcToday(); hcCalSel=d; hcCalYM=d.slice(0,7);
-    hcRenderMine(); hcRenderAll(); hcAggPut(hcMe);
+    hcRenderMine(); hcRenderAll(); hcAggPut(hcMe).then(ok=>{ if(!ok) toast('⚠️ みんなの記録への反映に失敗しました。もう一度記録してください'); });
     const pb=add.filter(a=>before[a.ev]>=0&&a.n>before[a.ev]).map(a=>hcEvName(a.ev));
     toast(pb.length?'🎉 自己ベスト更新!('+pb.join('・')+')':'記録しました');
   }finally{ hcBusy=false; btn.disabled=false; btn.textContent='記録する'; }
@@ -3570,7 +3609,7 @@ async function hcDel(id){
     try{ mine=hcParse(rec.pid, await hcGetStrict(hcKey(rec.pid))); }catch(e){ toast('⚠️ 通信できませんでした。もう一度押してください'); return; }
     hcSeq++;
     hcRecs=hcRecs.filter(r=>r.pid!==rec.pid).concat(mine.filter(r=>r.id!==id));
-    if(await bDataSave(hcKey(rec.pid), hcPack(rec.pid))){ toast('消しました'); hcAggPut(rec.pid); }
+    if(await bDataSave(hcKey(rec.pid), hcPack(rec.pid))){ toast('消しました'); hcAggPut(rec.pid).then(ok=>{ if(!ok) toast('⚠️ みんなの記録への反映に失敗しました'); }); }
     hcRenderMine(); hcRenderAll();
   }finally{ hcBusy=false; }
 }
@@ -3615,18 +3654,18 @@ function hcPickVoice(v){
 function hcSetTime(txt,end){ const el=document.getElementById('hcTime'); el.textContent=txt; el.classList.toggle('end',!!end); }
 function hcToggle(){
   const btn=document.getElementById('hcGo'), sub=document.getElementById('hcTimerSub');
-  if(hcTimer){ clearInterval(hcTimer); hcTimer=null; try{ hcWake&&hcWake.release(); }catch(e){} hcWake=null; hcSetTime(HC_SEC); btn.textContent='▶ スタート'; btn.classList.remove('stop'); sub.textContent='スタートを押すと3秒後に始まります'; return; }
+  if(hcTimer){ clearInterval(hcTimer); hcTimer=null; try{ hcWake&&hcWake.release(); }catch(e){} hcWake=null; hcSetTime(hcSetObj().sec); btn.textContent='▶ スタート'; btn.classList.remove('stop'); sub.textContent='スタートを押すと3秒後に始まります'; return; }
   try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){} // iPhoneのマナーモードでもブザーを鳴らす
   hcBeep(1,0.05); // iPhoneで音を鳴らせるようにタップ時に音声を起こす
   hcVoiceLoad();
   try{ navigator.wakeLock&&navigator.wakeLock.request('screen').then(l=>{ hcWake=l; }).catch(()=>{}); }catch(e){}
   btn.textContent='■ やめる'; btn.classList.add('stop');
   sub.textContent=hcEvName(hcEv)+' 用意…';
-  const t0=Date.now(); let lastShown=null, lastLeft=null;
+  const t0=Date.now(), SEC=hcSetObj().sec; let lastShown=null, lastLeft=null;
   hcTimer=setInterval(()=>{
     const el=(Date.now()-t0)/1000;
     if(el<3){ const c=3-Math.floor(el); if(c!==lastShown){ lastShown=c; hcSetTime(c); hcSay(String(c),660,0.12); } return; }
-    const left=Math.max(0,Math.ceil(HC_SEC-(el-3)));
+    const left=Math.max(0,Math.ceil(SEC-(el-3)));
     if(lastShown!=='go'){ lastShown='go'; hcSay('go',1320,0.35); sub.textContent=hcEvName(hcEv)+' スタート!'; }
     hcSetTime(left);
     if(left!==lastLeft){ // 残り10秒・5秒・3・2・1を声で
