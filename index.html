@@ -3410,10 +3410,10 @@ const HC_SETS=[
    hint:'両手タップ・片手タップ(右手・左手)・アーチシュート・ハンドラップ(右手・左手)・リバウンドキャッチを、それぞれ20秒。何回できるかのチャレンジです。',
    how:['種目は7つ。動画の順に、1種目ずつやります。片手タップとハンドラップは、右手と左手で1回ずつです。'].concat(HC_HOW_COMMON.map(x=>x.replace('{S}','20'))),
    tips:'<b>⚠ アーチシュート</b>　ボールが壁や天井に当たることがあります。やる場所はご家族と相談して決めてください。ベッドに座ってやる方法もあります。',
-   cols:[['回数','']], rows:[['両手タップ',['tap2']],['片手タップ 右手',['tap1_r']],['片手タップ 左手',['tap1_l']],['アーチシュート',['arch']],['ハンドラップ 右手',['wrap_r']],['ハンドラップ 左手',['wrap_l']],['リバウンドキャッチ',['rebound']]]}
+   cols:[['回数','']], rows:[['両手タップ',['tap2']],['片手タップ 右手',['tap1_r']],['片手タップ 左手',['tap1_l']],['アーチシュート',['arch']],['ハンドラップ 右手',['wrap_r']],['ハンドラップ 左手',['wrap_l']],['リバウンドキャッチ',['rebound']],['片手タップ(右左の区別なし)',['tap1'],'old'],['ハンドラップ(右左の区別なし)',['wrap'],'old']]}
 ];
 const HC_EVS=[]; // [キー, 名前, 表の見出し]
-HC_SETS.forEach(s=>{ s.evs=[]; s.rows.forEach(r=>r[1].forEach((k,i)=>{ const c=s.cols[i], one=s.cols.length===1||r[1].length===1, e=[k, one?r[0]:r[0]+' '+c[0], one?r[0]:r[0]+'<br>'+c[1]]; s.evs.push(e); HC_EVS.push(e); })); });
+HC_SETS.forEach(s=>{ s.evs=[]; s.rows.forEach(r=>r[1].forEach((k,i)=>{ const c=s.cols[i], one=s.cols.length===1||r[1].length===1, e=[k, one?r[0]:r[0]+' '+c[0], one?r[0]:r[0]+'<br>'+c[1], !!r[2]]; s.evs.push(e); HC_EVS.push(e); })); });
 let hcSetId=safeLSget('hcSet'); if(!HC_SETS.some(s=>s.id===hcSetId)) hcSetId='ball';
 function hcSetObj(){ return HC_SETS.find(s=>s.id===hcSetId); }
 let hcRecs=[], hcEv=hcSetObj().evs[0][0], hcSort='', hcMe=safeLSget('hcMe')||null, hcTimer=null, hcAudio=null;
@@ -3488,12 +3488,12 @@ async function hcOpen(){
 function hcPad(S,r){ return '<span></span>'.repeat(S.cols.length-r[1].length); }
 function hcGridStyle(S){ return 'grid-template-columns:1fr'+' 84px'.repeat(S.cols.length); }
 function hcRenderEvChips(){
-  document.getElementById('hcEvChips').innerHTML=hcSetObj().evs.map(e=>'<span class="oo1-chip '+(e[0]===hcEv?'on':'')+'" onclick="if(!hcTimer){hcEv=\''+e[0]+'\';hcRenderEvChips()}">'+e[1]+'</span>').join('');
+  document.getElementById('hcEvChips').innerHTML=hcSetObj().evs.filter(e=>!e[3]).map(e=>'<span class="oo1-chip '+(e[0]===hcEv?'on':'')+'" onclick="if(!hcTimer){hcEv=\''+e[0]+'\';hcRenderEvChips()}">'+e[1]+'</span>').join('');
 }
 // 入力欄は全セット分を作って、いまのセットだけ見せる(タブを切り替えても入力途中の数字が消えない)
 function hcRenderInputs(){
   document.getElementById('hcInputs').innerHTML=HC_SETS.map(S=>'<div class="hc-grid" data-set="'+S.id+'" style="'+hcGridStyle(S)+'"><span></span>'+S.cols.map(c=>'<span class="h">'+c[0]+'</span>').join('')+
-    S.rows.map(r=>'<span class="p">'+r[0]+'</span>'+r[1].map(k=>'<input type="number" inputmode="numeric" min="0" max="99" id="hcIn_'+k+'" placeholder="回">').join('')+hcPad(S,r)).join('')+'</div>').join('');
+    S.rows.filter(r=>!r[2]).map(r=>'<span class="p">'+r[0]+'</span>'+r[1].map(k=>'<input type="number" inputmode="numeric" min="0" max="99" id="hcIn_'+k+'" placeholder="回">').join('')+hcPad(S,r)).join('')+'</div>').join('');
 }
 function hcRenderSet(){
   const S=hcSetObj();
@@ -3578,7 +3578,7 @@ async function hcSave(){
   const d=di.value, now=Date.now(), add=[];
   if(d>hcToday()){ toast('未来の日付には記録できません'); return; }
   for(const e of hcSetObj().evs){ // いま見えているタブの入力だけ保存する
-    const el=document.getElementById('hcIn_'+e[0]), v=el.value.trim();
+    const el=document.getElementById('hcIn_'+e[0]); if(!el) continue; const v=el.value.trim();
     if(v==='') continue;
     const n=Number(v);
     if(!Number.isInteger(n)||n<0||n>99){ toast(e[1]+'の回数は0〜99で入れてください'); el.focus(); return; }
@@ -3593,7 +3593,7 @@ async function hcSave(){
     hcSeq++;
     hcRecs=hcRecs.filter(r=>r.pid!==hcMe).concat(mine,add);
     if(!await bDataSave(hcKey(hcMe), hcPack(hcMe))){ hcRecs=hcRecs.filter(r=>!add.includes(r)); return; }
-    hcSetObj().evs.forEach(e=>document.getElementById('hcIn_'+e[0]).value='');
+    hcSetObj().evs.forEach(e=>{ const el=document.getElementById('hcIn_'+e[0]); if(el) el.value=''; });
     hcDateTouched=false; di.value=hcToday(); hcCalSel=d; hcCalYM=d.slice(0,7);
     hcRenderMine(); hcRenderAll(); hcAggPut(hcMe).then(ok=>{ if(!ok) toast('⚠️ みんなの記録への反映に失敗しました。もう一度記録してください'); });
     const pb=add.filter(a=>before[a.ev]>=0&&a.n>before[a.ev]).map(a=>hcEvName(a.ev));
