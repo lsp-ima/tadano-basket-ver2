@@ -3437,11 +3437,20 @@ async function hcGetStrict(key){
 const HC_SHARDS=['hc_s0','hc_s1','hc_s2','hc_s3'];
 function hcShard(pid){ return HC_SHARDS[(parseInt(String(pid).replace(/\D/g,''),10)||0)%4]; }
 // まとめキーの中の自分の分を、自分のキーの中身で置き換える。読めなかった時は空と見なさずやり直す。同時に書いた子に上書きされたら読み直してやり直す
+// まとめには1人・1種目につきベスト1件だけ入れる(みんなの記録はベストしか使わない)。全件入れると5万字を超えて分割保存になり、2人が同時に書くと分割の前半と後半が別の版で混ざってJSONが壊れた(2026-11-29 hc_s1・hc_s2)
+function hcBestPack(recs){ const b={}; recs.forEach(r=>{ if(!b[r.ev]||r.n>b[r.ev].n) b[r.ev]=r; }); return Object.values(b).map(r=>[r.ev,r.n,r.d,r.ts]); }
+// まとめが読めない・壊れている時は、その組の子の個人キーから作り直す
+async function hcShardRebuild(sk){
+  const o={};
+  await Promise.all((roster||[]).filter(p=>hcShard(p.id)===sk).map(async p=>{ o[p.id]=hcBestPack(hcParse(p.id, await hcGetStrict(hcKey(p.id)))); }));
+  return o;
+}
 async function hcAggPut(pid){
-  const mine=JSON.parse(hcPack(pid)), sk=hcShard(pid);
+  const mine=hcBestPack(hcRecs.filter(r=>r.pid===pid)), sk=hcShard(pid);
   for(let a=0;a<4;a++){
     try{
-      const v=await hcGetStrict(sk); const o=v?JSON.parse(v):{};
+      const v=await hcGetStrict(sk); let o; try{ o=v?JSON.parse(v):{}; }catch(e){ o=await hcShardRebuild(sk); }
+      Object.keys(o).forEach(k=>{ o[k]=hcBestPack(hcParse(k, JSON.stringify(o[k]||[]))); });
       o[pid]=mine;
       if(!await bDataSave(sk, JSON.stringify(o))) continue;
       await new Promise(res=>setTimeout(res, 400+Math.random()*800));
@@ -3459,7 +3468,10 @@ function hcPack(pid){ return JSON.stringify(hcRecs.filter(r=>r.pid===pid).map(r=
 async function hcLoad(){
   // まとめは4つのキー(hc_s0〜3)に分ける。1本にすると5万字を超えて分割保存になり、読み損ねた時に他の人の分が消えた。1人1キーを24回読むのはGASが遅くて使えない
   const seq=++hcSeq; let err=false;
-  const res=await Promise.all(HC_SHARDS.map(async sk=>{ try{ const v=await hcGetStrict(sk); const o=v?JSON.parse(v):{}; return o&&typeof o==='object'?o:{}; }catch(e){ err=true; return null; } }));
+  const res=await Promise.all(HC_SHARDS.map(async sk=>{
+    try{ const v=await hcGetStrict(sk); const o=v?JSON.parse(v):{}; return o&&typeof o==='object'?o:{}; }
+    catch(e){ try{ const o=await hcShardRebuild(sk); bDataSave(sk, JSON.stringify(o)); return o; }catch(e2){ err=true; return null; } } // 壊れていたら個人キーから作り直して書き戻す
+  }));
   let mineRecs=null; if(hcMe){ try{ mineRecs=hcParse(hcMe, await hcGetStrict(hcKey(hcMe))); }catch(e){} }
   if(seq!==hcSeq) return false; // 途中で保存・削除・再読み込みがあったら古い結果は捨てる
   const out=[], seen={};
