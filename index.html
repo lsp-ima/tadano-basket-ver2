@@ -3441,6 +3441,8 @@ function hcShard(pid){ return HC_SHARDS[(parseInt(String(pid).replace(/\D/g,''),
 function hcBestPack(recs){ const b={}; recs.forEach(r=>{ if(!b[r.ev]||r.n>b[r.ev].n) b[r.ev]=r; }); return Object.values(b).map(r=>[r.ev,r.n,r.d,r.ts]); }
 // まとめが読めない・壊れている時は、その組の子の個人キーから作り直す
 async function hcShardRebuild(sk){
+  if(!roster) await loadRoster();
+  if(!roster||JSON.stringify(roster)===JSON.stringify(ROSTER_SEED)) throw new Error('roster'); // 名簿を読めず初期値に戻った時は作り直さない(他の子の分を消してしまう)
   const o={};
   await Promise.all((roster||[]).filter(p=>hcShard(p.id)===sk).map(async p=>{ o[p.id]=hcBestPack(hcParse(p.id, await hcGetStrict(hcKey(p.id)))); }));
   return o;
@@ -3467,20 +3469,38 @@ function hcParse(pid,v){
 function hcPack(pid){ return JSON.stringify(hcRecs.filter(r=>r.pid===pid).map(r=>[r.ev,r.n,r.d,r.ts])); }
 async function hcLoad(){
   // まとめは4つのキー(hc_s0〜3)に分ける。1本にすると5万字を超えて分割保存になり、読み損ねた時に他の人の分が消えた。1人1キーを24回読むのはGASが遅くて使えない
-  const seq=++hcSeq; let err=false;
+  const seq=++hcSeq, me=hcMe; let err=false;
+  const mp=me?hcGetStrict(hcKey(me)).then(v=>hcParse(me,v)).catch(()=>null):Promise.resolve(null); // 自分の分はまとめと同時に読む(GASは1回2秒近くかかる)
   const res=await Promise.all(HC_SHARDS.map(async sk=>{
     try{ const v=await hcGetStrict(sk); const o=v?JSON.parse(v):{}; return o&&typeof o==='object'?o:{}; }
     catch(e){ try{ const o=await hcShardRebuild(sk); bDataSave(sk, JSON.stringify(o)); return o; }catch(e2){ err=true; return null; } } // 壊れていたら個人キーから作り直して書き戻す
   }));
-  let mineRecs=null; if(hcMe){ try{ mineRecs=hcParse(hcMe, await hcGetStrict(hcKey(hcMe))); }catch(e){} }
-  if(seq!==hcSeq) return false; // 途中で保存・削除・再読み込みがあったら古い結果は捨てる
-  const out=[], seen={};
+  const mineRecs=await mp;
+  if(seq!==hcSeq||me!==hcMe) return false; // 途中で保存・削除・再読み込み・名前の切り替えがあったら古い結果は捨てる
+  const out=[], keepMine=me&&!mineRecs&&hcMineFull===me; // 自分の分が読めなかった時は、今持っている全件を残す
   res.forEach((o,i)=>{
-    if(o){ Object.keys(o).forEach(pid=>{ seen[pid]=1; if(!(pid===hcMe&&mineRecs)) out.push(...hcParse(pid, JSON.stringify(o[pid]||[]))); }); }
-    else hcRecs.forEach(r=>{ if(HC_SHARDS.indexOf(hcShard(r.pid))===i && !(r.pid===hcMe&&mineRecs)) out.push(r); }); // 読めなかった所は今の表示を残す
+    if(o){ Object.keys(o).forEach(pid=>{ if(!(pid===me&&(mineRecs||keepMine))) out.push(...hcParse(pid, JSON.stringify(o[pid]||[]))); }); }
+    else hcRecs.forEach(r=>{ if(HC_SHARDS.indexOf(hcShard(r.pid))===i && !(r.pid===me&&(mineRecs||keepMine))) out.push(r); }); // 読めなかった所は今の表示を残す
   });
   if(mineRecs) out.push(...mineRecs);
-  hcRecs=out; hcLoadErr=err; return true;
+  else if(keepMine) out.push(...hcRecs.filter(r=>r.pid===me));
+  if(mineRecs) hcMineFull=me; else if(!keepMine) hcMineFull=null;
+  hcRecs=out; hcLoadErr=err; hcReady=true; hcCachePut(); return true;
+}
+// 前回読んだ記録を端末に残し、開いた瞬間はそれを出す(読み終わったら差し替える)
+let hcReady=false, hcMineFull=null;
+function hcCachePut(){ try{ localStorage.setItem('hcCache', JSON.stringify({me:hcMineFull, recs:hcRecs.map(r=>[r.pid,r.ev,r.n,r.d,r.ts])})); }catch(e){} }
+function hcCacheGet(){
+  try{ const c=JSON.parse(localStorage.getItem('hcCache')||'null'); if(!c||!Array.isArray(c.recs)) return false;
+    hcRecs=c.recs.map(x=>({id:x[0]+'_'+x[4]+'_'+x[1], pid:x[0], ev:x[1], n:x[2], d:x[3], ts:x[4]})); hcMineFull=c.me||null; hcReady=true; return true;
+  }catch(e){ return false; }
+}
+// 名前を切り替えたら、その子の全件を読む(まとめにはベストしか入っていない)
+async function hcLoadMine(pid){
+  let recs; try{ recs=hcParse(pid, await hcGetStrict(hcKey(pid))); }catch(e){ if(hcMe===pid) toast('⚠️ 記録を読み込めませんでした。開き直してください'); return; }
+  if(hcMe!==pid) return;
+  hcSeq++; hcRecs=hcRecs.filter(r=>r.pid!==pid).concat(recs); hcMineFull=pid; hcCachePut();
+  hcRenderMine(); hcRenderAll();
 }
 let hcInputsDone=false;
 async function hcOpen(){
@@ -3489,10 +3509,11 @@ async function hcOpen(){
   if(!hcInputsDone){ hcRenderInputs(); hcInputsDone=true; }
   hcRenderSet(); hcRenderVoiceChips();
   try{ if(!hcAudio) hcAudio=new (window.AudioContext||window.webkitAudioContext)(); hcVoiceLoad(); }catch(e){}
+  if(!hcReady) hcCacheGet();
+  const lp=(async()=>{ let ok=false; for(let k=0;k<3&&!ok;k++) ok=await hcLoad(); return ok; })(); // 名簿と同時に読む。読み込み中に保存されたら、保存後の中身で読み直す
   if(!roster) await loadRoster();
-  hcRenderMe();
-  let ok=false;
-  for(let k=0;k<3&&!ok;k++) ok=await hcLoad(); // 読み込み中に保存されたら、保存後の中身で読み直す
+  hcRenderMe(); hcRenderMine(); hcRenderAll();
+  const ok=await lp;
   if(!ok) return;
   hcRenderMine(); hcRenderAll();
   if(hcLoadErr) toast('⚠️ 一部の記録を読み込めませんでした。開き直してください');
@@ -3531,11 +3552,12 @@ function hcRenderMe(){
   if(!list.length){ box.innerHTML='<div class="b-empty" style="padding:6px 0">メンバーが未登録です。</div>'; return; }
   box.innerHTML=list.map(p=>'<span class="oo1-chip '+(p.id===hcMe?'on':'')+'" onclick="hcPickMe(\''+p.id+'\')">'+esc(p.name)+'</span>').join('');
 }
-function hcPickMe(id){ hcMe=id; try{localStorage.setItem('hcMe',id);}catch(e){} hcRenderMe(); hcRenderMine(); hcRenderAll(); }
+function hcPickMe(id){ hcMe=id; try{localStorage.setItem('hcMe',id);}catch(e){} hcRenderMe(); hcRenderMine(); hcRenderAll(); if(hcMineFull!==id) hcLoadMine(id); }
 function hcBest(pid,ev){ let b=-1; hcRecs.forEach(r=>{ if(r.pid===pid&&r.ev===ev&&r.n>b) b=r.n; }); return b; }
 function hcRenderMine(){
   const box=document.getElementById('hcMine');
   if(!hcMe||!(roster||[]).some(p=>p.id===hcMe)){ box.innerHTML='<div class="b-empty">名前を選ぶと表示されます。</div>'; return; }
+  if(!hcReady||hcMineFull!==hcMe){ box.innerHTML='<div class="b-empty">読み込み中…</div>'; return; } // 読む前に「-」を出すと記録が消えたように見える
   const S=hcSetObj(), sev=S.evs.map(e=>e[0]), mine=hcRecs.filter(r=>r.pid===hcMe&&sev.includes(r.ev));
   let html='<div class="hc-grid" style="'+hcGridStyle(S)+'"><span></span>'+S.cols.map(c=>'<span class="h">'+c[0]+'</span>').join('')+
     S.rows.map(p=>'<span class="p">'+p[0]+'</span>'+p[1].map(ev=>{
@@ -3573,6 +3595,7 @@ function hcCalMove(k){
 function hcRenderAll(){
   const box=document.getElementById('hcAll'), list=roster||[];
   if(!list.length){ box.innerHTML='<div class="b-empty">メンバーが未登録です。</div>'; return; }
+  if(!hcReady){ box.innerHTML='<div class="b-empty">読み込み中…</div>'; return; }
   const S=hcSetObj(), best={}; hcRecs.forEach(r=>{ const k=r.pid+'|'+r.ev; if(!(k in best)||r.n>best[k]) best[k]=r.n; });
   const rows=[...list];
   if(hcSort) rows.sort((x,y)=>(best[y.id+'|'+hcSort]??-1)-(best[x.id+'|'+hcSort]??-1));
@@ -3603,7 +3626,7 @@ async function hcSave(){
     try{ mine=hcParse(hcMe, await hcGetStrict(hcKey(hcMe))); }catch(e){ toast('⚠️ 通信できませんでした。もう一度押してください'); return; }
     const before={}; add.forEach(a=>{ before[a.ev]=-1; mine.forEach(r=>{ if(r.ev===a.ev&&r.n>before[a.ev]) before[a.ev]=r.n; }); });
     hcSeq++;
-    hcRecs=hcRecs.filter(r=>r.pid!==hcMe).concat(mine,add);
+    hcRecs=hcRecs.filter(r=>r.pid!==hcMe).concat(mine,add); hcMineFull=hcMe; hcReady=true;
     if(!await bDataSave(hcKey(hcMe), hcPack(hcMe))){ hcRecs=hcRecs.filter(r=>!add.includes(r)); return; }
     hcSetObj().evs.forEach(e=>{ const el=document.getElementById('hcIn_'+e[0]); if(el) el.value=''; });
     hcDateTouched=false; di.value=hcToday(); hcCalSel=d; hcCalYM=d.slice(0,7);
