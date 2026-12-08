@@ -450,7 +450,8 @@ canvas{display:block;border-radius:var(--radius);touch-action:none;box-shadow:va
 .oo1-note{margin-top:14px;font-size:11px;color:var(--muted);line-height:1.8;border-top:1px dashed var(--line);padding-top:10px}
 .sc-in{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);font:inherit;font-size:16px;background:var(--well);color:var(--text)}
 .sc-pick{display:block;text-align:center;cursor:pointer}
-.sc-cv{display:none;width:100%;border-radius:var(--radius-sm);background:#000;margin-top:10px}
+.sc-vw{display:none;margin-top:10px}.sc-vb{position:relative;width:fit-content;max-width:100%;margin:0 auto;border-radius:var(--radius-sm);overflow:hidden;background:#000}.sc-vb video{display:block;max-width:100%;max-height:70vh}.sc-vb canvas{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+.sc-ctl{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:var(--muted)}.sc-ctl input{flex:1}
 .sc-row{padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);margin-top:8px;font-size:13px}
 .sc-row b{font-size:15px}.sc-ok{color:#1a9a4a}.sc-ng{color:#d23c3c}
 .sc-why{font-size:11.5px;color:var(--muted)}
@@ -806,7 +807,8 @@ async function bDataSave(key, value){
       <h2 id="scWho"></h2>
       <label class="hc-go sc-pick">📹 動画を選ぶ・撮る<input type="file" id="scFile" accept="video/*" style="display:none" onchange="scPicked(this)"></label>
       <div class="b-hint" id="scSt">真横から、頭から足の先まで入れて撮ります。ボールを持って1秒止まってから打ってください。</div>
-      <canvas id="scC" class="sc-cv"></canvas>
+      <div class="sc-vw" id="scVW"><div class="sc-vb"><video id="scV" playsinline muted loop></video><canvas id="scC"></canvas></div>
+        <div class="sc-ctl"><button class="sc-mini" id="scPlay" onclick="scToggle()">❚❚</button><input type="range" id="scSeek" min="0" max="1000" value="0" oninput="scSeekTo(this.value)"><span id="scTime"></span></div></div>
       <div id="scRes"></div>
       <button class="hc-go" id="scSaveBtn" style="display:none;margin-top:10px" onclick="scSave()">💾 記録する</button>
     </div>
@@ -4010,7 +4012,7 @@ async function clip(v,r){
 }
 window.scPicked=async inp=>{
   const file=inp.files[0]; inp.value=''; if(!file) return;
-  last=null; $('scRes').innerHTML=''; $('scSaveBtn').style.display='none'; $('scC').style.display='none';
+  last=null; $('scRes').innerHTML=''; $('scSaveBtn').style.display='none'; scStop();
   const st=$('scSt'); st.textContent='準備中…(初回は少しかかります)';
   try{
     const v=document.createElement('video'); v.muted=true; v.playsInline=true; v.src=URL.createObjectURL(file);
@@ -4018,11 +4020,9 @@ window.scPicked=async inp=>{
     if(!isFinite(v.duration)){ v.currentTime=1e9; await new Promise(r=>v.ontimeupdate=r); v.ontimeupdate=null; }
     const r=judge(await series(v),v.videoWidth/v.videoHeight);
     if(r.err){ st.textContent=r.err; return; }
-    v.currentTime=r.deep.t; await new Promise(x=>v.onseeked=x);
-    const c=$('scC'), k=Math.min(1,1080/Math.max(v.videoWidth,v.videoHeight)); c.width=Math.round(v.videoWidth*k); c.height=Math.round(v.videoHeight*k);
-    const g=c.getContext('2d'); g.drawImage(v,0,0,c.width,c.height); drawPose(g,c.width,c.height,r.deep.p,r.he); c.style.display='block';
+    scShow(file,r);
     $('scRes').innerHTML=row('動き始め',r.first)+row('連動の順番',r.chain)+row('踵',r.heel);
-    st.textContent='一番沈んだところ'+(r.note?'。'+r.note:''); last={v,r}; $('scSaveBtn').style.display='';
+    st.textContent=r.note||''; last={v,r}; $('scSaveBtn').style.display='';
   }catch(e){ st.textContent='読み取れませんでした: '+e.message+'(ネットにつながっている必要があります)'; }
 };
 window.scSave=async()=>{
@@ -4040,6 +4040,24 @@ window.scSave=async()=>{
   }catch(e){ toast('⚠️ 保存できませんでした。電波の良い場所でもう一度押してください'); }
   b.disabled=false; b.textContent='💾 記録する';
 };
+// 結果の動画: 元の動画に、判定で読み取った骨格を時間に合わせて重ねる(トレーニングカルテと同じ見せ方)
+let raf=0, vurl='';
+function scShow(file,r){
+  const v=$('scV'), c=$('scC'), g=c.getContext('2d'); let lastT=-1;
+  if(vurl) URL.revokeObjectURL(vurl); vurl=URL.createObjectURL(file); v.src=vurl; $('scVW').style.display='block';
+  const near=t=>r.F.reduce((a,b)=>Math.abs(b.t-t)<Math.abs(a.t-t)?b:a);
+  const draw=()=>{
+    if(v.readyState>=2&&v.currentTime!==lastT){ lastT=v.currentTime; c.width=v.videoWidth; c.height=v.videoHeight; g.clearRect(0,0,c.width,c.height); drawPose(g,c.width,c.height,near(v.currentTime).p,r.he); }
+    raf=requestAnimationFrame(draw);
+  };
+  v.onloadeddata=()=>v.play().catch(()=>{});
+  v.ontimeupdate=()=>{ if(v.duration){ $('scSeek').value=Math.round(v.currentTime/v.duration*1000); $('scTime').textContent=`${v.currentTime.toFixed(1)} / ${v.duration.toFixed(1)}秒`; } };
+  v.onplay=v.onpause=()=>{ $('scPlay').textContent=v.paused?'▶':'❚❚'; };
+  cancelAnimationFrame(raf); draw();
+}
+function scStop(){ const v=$('scV'); v.pause(); cancelAnimationFrame(raf); $('scVW').style.display='none'; }
+window.scToggle=()=>{ const v=$('scV'); v.paused?v.play():v.pause(); };
+window.scSeekTo=x=>{ const v=$('scV'); if(v.duration){ v.pause(); v.currentTime=x/1000*v.duration; } };
 async function loadList(){ const j=await api({action:'sc_list'}); list=(j.list||[]).sort((a,b)=>b.ts-a.ts); }
 async function vidUrl(id){
   if(vids[id]) return vids[id];
@@ -4098,7 +4116,7 @@ window.scLogin=async()=>{
   $('scList').innerHTML='<div class="b-empty" style="padding:6px 0">読み込み中…</div>';
   vids={}; await loadList(); sel=list.slice(0,2).map(x=>x.id); render(); renderPass();
 };
-window.scSwitch=()=>{ me=null; pass=''; list=[]; sel=[]; $('scPass').value=''; $('scPass2').value=''; $('scMain').style.display='none'; $('scLogin').style.display=''; renderMe(); };
+window.scSwitch=()=>{ scStop(); me=null; pass=''; list=[]; sel=[]; $('scPass').value=''; $('scPass2').value=''; $('scMain').style.display='none'; $('scLogin').style.display=''; renderMe(); };
 async function renderPass(){
   const card=$('scCoachCard'); card.style.display=isCoach()?'':'none'; if(!isCoach()) return;
   const j=await api({action:'sc_passes'}), P=j.passes||{};
