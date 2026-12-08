@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>シュートチェック</title>
+<style>
+:root{--bg:#fff;--fg:#1d1d1f;--sub:#666;--line:#e3e3e6;--ok:#1a7f37;--ng:#c62828;--accent:#1e5ac8}
+@media (prefers-color-scheme:dark){:root{--bg:#141416;--fg:#f2f2f4;--sub:#a0a0a8;--line:#2e2e33;--ok:#4cc36a;--ng:#ff6b6b;--accent:#6ea0ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.75 -apple-system,"Hiragino Sans",sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:8px 0 4px}
+h2{font-size:18px;margin:28px 0 8px;padding-top:12px;border-top:1px solid var(--line)}
+p,li{margin:6px 0}
+.sub{color:var(--sub);font-size:14px}
+.pick{display:block;width:100%;padding:16px;border:0;border-radius:12px;background:var(--accent);color:#fff;font-size:17px;font-weight:600;text-align:center;cursor:pointer}
+.pick input{display:none}
+#st{margin:12px 0;color:var(--sub)}
+canvas{width:100%;border-radius:12px;background:#000;display:none}
+.res{display:none;margin-top:12px}
+.row{padding:12px 14px;border:1px solid var(--line);border-radius:12px;margin:8px 0}
+.row b{font-size:17px}
+.ok{color:var(--ok)} .ng{color:var(--ng)}
+.why{font-size:13px;color:var(--sub)}
+.drill{margin-top:10px;font-size:15px}
+.drill iframe{display:block;width:100%;max-width:320px;aspect-ratio:9/16;border:0;border-radius:12px;margin-top:6px}
+</style>
+</head>
+<body>
+<main>
+<a href="../" style="color:var(--accent);text-decoration:none;font-size:15px">← アプリに戻る</a>
+<h1>シュートチェック</h1>
+<p class="sub">ジャンプシュートを横から撮った動画で、①しゃがむときに膝から動いていないか ②踵が浮いていないか を見ます。動画はこのスマホの中だけで読み、どこにも送りません。</p>
+
+<label class="pick">動画を選ぶ・撮る<input type="file" id="f" accept="video/*"></label>
+<div id="st"></div>
+<canvas id="c"></canvas>
+<div class="res" id="res"></div>
+
+<h2>撮り方</h2>
+<ul>
+<li>真横から撮る。頭から足の先まで全部入れる。</li>
+<li>ボールを持って1秒止まってから打つ。跳んだら撮るのを止めていい。</li>
+<li>撮る人は動かない。スローで撮れるならスローのほうが正確に出ます。</li>
+</ul>
+
+<h2>なぜ踵なのか</h2>
+<p>ジャンプシュートは、踵に体重を乗せたまま、お尻を後ろに引いてしゃがみます。動き始めは股関節からです。</p>
+<p>膝から先に動くと、膝が前に出て体重がつま先に乗ります。そうなると脚の力がボールに伝わらず、腕で飛ばすシュートになります。</p>
+
+<h2>このチェックの見方</h2>
+<ul>
+<li><b>動き始め</b>: しゃがみ始めで股関節と膝のどちらの角度が先に変わったかを出します。「股関節から」か「同時」なら合格です。</li>
+<li><b>踵</b>: しゃがんでいる間の足の傾きを出します。踵がつま先より上がっていたら「浮いている」です。</li>
+<li>写真の赤い点線は踵の後ろから真上に引いた線です。一番沈んだときに、お尻がこの線より後ろ、膝がつま先の上あたりに来ていれば、踵に乗れています。</li>
+</ul>
+</main>
+
+<script>
+const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MODEL='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+const $=id=>document.getElementById(id), st=$('st');
+let lmP=null;
+// 銀座トレーニングカルテ(karte.html)と同じ読み取り。GPUで20秒以内に準備できなければCPU
+function getLM(){
+  if(lmP) return lmP;
+  return lmP=(async()=>{
+    const M=await import(MP+'/vision_bundle.mjs'), fs=await M.FilesetResolver.forVisionTasks(MP+'/wasm');
+    const mk=d=>M.PoseLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'IMAGE',numPoses:1});
+    try{ return await Promise.race([mk('GPU'),new Promise((_,ng)=>setTimeout(()=>ng(new Error('timeout')),20000))]); }catch(e){ return await mk('CPU'); }
+  })();
+}
+// 1秒30コマで骨格を取る
+async function series(v){
+  const lm=await getLM(), out=[], k=Math.min(1,480/v.videoWidth), cv=document.createElement('canvas'), cx=cv.getContext('2d');
+  cv.width=Math.round(v.videoWidth*k); cv.height=Math.round(v.videoHeight*k);
+  for(let t=0;t<v.duration;t+=1/30){
+    v.currentTime=t; await new Promise(r=>v.onseeked=r);
+    cx.drawImage(v,0,0,cv.width,cv.height);
+    const r=lm.detect(cv); out.push({t,p:r.landmarks&&r.landmarks[0]||null});
+    st.textContent=`読み取り中 ${Math.round(t/v.duration*100)}%`;
+  }
+  return out;
+}
+const med=a=>{const b=[...a].sort((x,y)=>x-y);return b[Math.floor(b.length/2)]};
+function ang(a,b,c,ar){const x1=(a.x-b.x)*ar,y1=a.y-b.y,x2=(c.x-b.x)*ar,y2=c.y-b.y;return Math.acos(Math.max(-1,Math.min(1,(x1*x2+y1*y2)/Math.hypot(x1,y1)/Math.hypot(x2,y2))))*180/Math.PI}
+
+function judge(S,ar){
+  const F=S.filter(f=>f.p); if(F.length<30) return {err:'体が映っていません。頭から足の先まで入れて撮ってください'};
+  // 横から撮れているか: 肩幅が胴の長さの25%を超えたら正面寄り
+  const side=med(F.slice(0,10).map(f=>Math.abs(f.p[11].x-f.p[12].x)*ar/Math.abs((f.p[11].y+f.p[12].y)/2-(f.p[23].y+f.p[24].y)/2)));
+  if(side>0.25) return {err:'正面か斜めから撮った動画です。真横から撮り直してください'};
+  const vis=i=>F.reduce((s,f)=>s+f.p[i].visibility,0);
+  const L=vis(23)+vis(25)+vis(27)>=vis(24)+vis(26)+vis(28);
+  const [sh,hp,kn,an,he,to]=L?[11,23,25,27,29,31]:[12,24,26,28,30,32];
+  const sm=a=>a.map((_,k)=>med(a.slice(Math.max(0,k-2),k+3))); // 前後2コマで読み取りの揺れをならす
+  const ys=i=>sm(F.map(f=>f.p[i].y));
+  const ank=ys(an), toe=ys(to), legLen=med(F.slice(0,15).map(f=>Math.abs(f.p[hp].y-f.p[an].y))), ank0=med(ank.slice(0,15)), toe0=med(toe.slice(0,15));
+  const hip=sm(F.map(f=>ang(f.p[sh],f.p[hp],f.p[kn],ar))), knee=sm(F.map(f=>ang(f.p[hp],f.p[kn],f.p[an],ar)));
+  // 動き始め: 最初の0.5秒(立っている間)から12度以上変わった状態が3コマ続いた最初のコマ
+  const startOf=a=>{const b=med(a.slice(0,15)); for(let i=0;i<a.length-2;i++) if([0,1,2].every(j=>Math.abs(a[i+j]-b)>12)) return i; return null;};
+  const iH=startOf(hip), iK=startOf(knee), i0=Math.min(iH??1e9,iK??1e9);
+  // 跳んだコマ: 動き始めの後、足首とつま先の両方が脚の長さの12%以上上がった状態が3コマ続いた最初のコマ。無ければ動き始めから2秒
+  let end=i0<1e9?Math.min(F.length,i0+60):F.length, jumped=false;
+  for(let i=(i0<1e9?i0:0);i<F.length-2;i++) if([0,1,2].every(j=>Math.min(ank0-ank[i+j],toe0-toe[i+j])>0.12*legLen)){ end=i; jumped=true; break; }
+  const W=F.slice(0,Math.max(end,1)), kw=knee.slice(0,W.length);
+  const di=kw.indexOf(Math.min(...kw)), deep=W[di];
+  const tH=iH!=null&&iH<end?F[iH].t:null, tK=iK!=null&&iK<end?F[iK].t:null;
+  let first;
+  if(tH==null&&tK==null) first={v:'',why:'しゃがむ動きが見つかりません'};
+  else if(Math.min(tH??99,tK??99)<0.5) first={v:'',why:'動き始めが映っていません。立って止まったところから撮ってください'};
+  else{
+    const why=`股関節 ${tH==null?'—':tH.toFixed(2)+'秒'} / 膝 ${tK==null?'—':tK.toFixed(2)+'秒'}`;
+    if(tH!=null&&tK!=null&&Math.abs(tH-tK)<=0.05) first={v:'同時',ok:true,why};
+    else if(tK==null||(tH!=null&&tH<tK)) first={v:'股関節から',ok:true,why};
+    else first={v:'膝から',ok:false,why};
+  }
+  // 踵: 足の傾き(踵がつま先より上なら+)。しゃがみ始め〜一番深いコマの中央値。15度を超えたら浮いている
+  const tilt=f=>Math.atan2(f.p[to].y-f.p[he].y,Math.abs(f.p[to].x-f.p[he].x)*ar)*180/Math.PI;
+  const tl=med(W.slice(Math.min(i0<1e9?i0:0,di),di+1).map(tilt));
+  const heel={v:tl>15?'浮いている':'ついている',ok:tl<=15,why:`足の傾き ${tl.toFixed(0)}度(15度を超えたら浮いている)`};
+  return {deep,first,heel,he,hp,kn,to,end:jumped};
+}
+
+const LINES=[[11,12],[11,23],[12,24],[23,24],[11,13],[13,15],[12,14],[14,16],[23,25],[25,27],[27,29],[29,31],[27,31],[24,26],[26,28],[28,30],[30,32],[28,32]];
+async function still(v,r){
+  v.currentTime=r.deep.t; await new Promise(x=>v.onseeked=x);
+  const c=$('c'), k=Math.min(1,1080/Math.max(v.videoWidth,v.videoHeight)), W=c.width=Math.round(v.videoWidth*k), H=c.height=Math.round(v.videoHeight*k), g=c.getContext('2d'), p=r.deep.p;
+  g.drawImage(v,0,0,W,H);
+  const lw=Math.max(3,W/180); g.lineCap='round'; g.lineWidth=lw; g.strokeStyle='rgba(30,90,200,.95)';
+  LINES.forEach(([a,b])=>{ if(p[a].visibility<.4||p[b].visibility<.4) return; g.beginPath(); g.moveTo(p[a].x*W,p[a].y*H); g.lineTo(p[b].x*W,p[b].y*H); g.stroke(); });
+  [r.hp,r.kn,r.he,r.to].forEach(i=>{ g.fillStyle='#3fd25a'; g.beginPath(); g.arc(p[i].x*W,p[i].y*H,lw*1.6,0,7); g.fill(); });
+  g.setLineDash([lw*3,lw*2]); g.strokeStyle='#ff2a2a'; g.beginPath(); g.moveTo(p[r.he].x*W,p[r.he].y*H); g.lineTo(p[r.he].x*W,0); g.stroke(); g.setLineDash([]);
+  c.style.display='block';
+}
+// 判定がダメだったときにやる練習(YouTubeの動画ID)
+const DRILL={'膝から':'GbTDQKbKAgs'};
+const row=(t,x)=>`<div class="row">${t}: <b class="${x.v?(x.ok?'ok':'ng'):''}">${x.v||'判定できません'}</b><div class="why">${x.why}</div>${DRILL[x.v]?`<div class="drill">この練習をやろう<iframe src="https://www.youtube.com/embed/${DRILL[x.v]}" allowfullscreen></iframe></div>`:''}</div>`;
+
+$('f').onchange=async e=>{
+  const file=e.target.files[0]; if(!file) return;
+  $('res').style.display='none'; $('c').style.display='none'; st.textContent='準備中…(初回は少しかかります)';
+  try{
+    const v=document.createElement('video'); v.muted=true; v.playsInline=true; v.src=URL.createObjectURL(file);
+    await new Promise((ok,ng)=>{v.onloadeddata=ok; v.onerror=()=>ng(new Error('動画を開けません'));});
+    if(!isFinite(v.duration)){ v.currentTime=1e9; await new Promise(r=>v.ontimeupdate=r); v.ontimeupdate=null; }
+    const r=judge(await series(v),v.videoWidth/v.videoHeight);
+    if(r.err){ st.textContent=r.err; return; }
+    await still(v,r);
+    st.textContent='一番沈んだところ';
+    $('res').innerHTML=row('動き始め',r.first)+row('踵',r.heel);
+    $('res').style.display='block';
+  }catch(err){ st.textContent='読み取れませんでした: '+err.message+'(ネットにつながっている必要があります)'; }
+  e.target.value='';
+};
+</script>
+</body>
+</html>
