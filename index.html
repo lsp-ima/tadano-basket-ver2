@@ -448,6 +448,20 @@ canvas{display:block;border-radius:var(--radius);touch-action:none;box-shadow:va
 .oo1-pill.w{color:var(--ok-fg);background:var(--ok-bg);border:1px solid var(--ok-line)}
 .oo1-pill.l{color:var(--rose-fg);background:var(--rose-bg);border:1px solid var(--rose-line)}
 .oo1-note{margin-top:14px;font-size:11px;color:var(--muted);line-height:1.8;border-top:1px dashed var(--line);padding-top:10px}
+.sc-in{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);font:inherit;font-size:16px;background:var(--well);color:var(--text)}
+.sc-pick{display:block;text-align:center;cursor:pointer}
+.sc-cv{display:none;width:100%;border-radius:var(--radius-sm);background:#000;margin-top:10px}
+.sc-row{padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);margin-top:8px;font-size:13px}
+.sc-row b{font-size:15px}.sc-ok{color:#1a9a4a}.sc-ng{color:#d23c3c}
+.sc-why{font-size:11.5px;color:var(--muted)}
+.sc-p{font-size:13px;line-height:1.8;margin:6px 0}
+.sc-drill{margin-top:8px}.sc-drill iframe{display:block;width:100%;max-width:300px;aspect-ratio:9/16;border:0;border-radius:var(--radius-sm);margin-top:6px}
+.sc-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.sc-two video{width:100%;border-radius:var(--radius-sm);background:#000}
+.sc-two .sc-cap{font-size:11.5px;color:var(--muted);margin-top:4px;line-height:1.5}
+.sc-item{display:flex;align-items:center;gap:6px;padding:9px 0;border-top:1px solid var(--line);font-size:12.5px}
+.sc-item:first-child{border-top:0}.sc-item .sc-d{flex:1}
+.sc-item button,.sc-mini{padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);font:inherit;font-size:12px}
+.sc-item button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 </style>
 <script>
 (function(){var t;try{t=localStorage.getItem('themeMode')}catch(e){}
@@ -628,7 +642,7 @@ async function bDataSave(key, value){
 <nav class="main-tabs">
   <button class="active" onclick="setMainTab('board')">🏀 作戦盤</button>
   <button onclick="setMainTab('hc')">⏱ ハンドリング</button>
-  <button onclick="location.href='shoot/'">🎯 シュート</button>
+  <button onclick="setMainTab('shoot')">🎯 シュート</button>
   <button onclick="setMainTab('video')">🎬 動画</button>
   <button onclick="setMainTab('menu')">📋 練習メニュー</button>
   <button onclick="setMainTab('bbs')">🔒 チーム</button>
@@ -774,6 +788,47 @@ async function bDataSave(key, value){
   </div>
 </div>
 
+<div class="main-pane" id="pane-shoot">
+  <div class="board-topbar"><h2>シュートチェック</h2></div>
+  <div class="oo1-card" id="scLogin">
+    <h2>🙋 自分の名前</h2>
+    <div class="oo1-chips" id="scMeChips"><div class="b-empty" style="padding:6px 0">読み込み中…</div></div>
+    <div id="scPassBox">
+      <label class="oo1-fl">パスワード(コーチにもらった4けた)</label>
+      <input id="scPass" class="sc-in" type="password" inputmode="numeric" maxlength="4" autocomplete="off">
+      <button class="hc-go" style="margin-top:10px" onclick="scLogin()">開く</button>
+    </div>
+    <div class="b-hint" id="scLoginHint">自分の記録は、自分とコーチだけが見られます。</div>
+  </div>
+  <div id="scMain" style="display:none">
+    <div class="oo1-card">
+      <h2 id="scWho"></h2>
+      <label class="hc-go sc-pick">📹 動画を選ぶ・撮る<input type="file" id="scFile" accept="video/*" style="display:none" onchange="scPicked(this)"></label>
+      <div class="b-hint" id="scSt">真横から、頭から足の先まで入れて撮ります。ボールを持って1秒止まってから打ってください。</div>
+      <canvas id="scC" class="sc-cv"></canvas>
+      <div id="scRes"></div>
+      <button class="hc-go" id="scSaveBtn" style="display:none;margin-top:10px" onclick="scSave()">💾 記録する</button>
+    </div>
+    <div class="oo1-card">
+      <h2>📊 くらべる</h2>
+      <div id="scCmp"><div class="b-empty" style="padding:6px 0">記録が2つ以上たまると、ここに並びます。</div></div>
+    </div>
+    <div class="oo1-card">
+      <h2>📅 記録</h2>
+      <div id="scList"><div class="b-empty" style="padding:6px 0">読み込み中…</div></div>
+    </div>
+    <div class="oo1-card" id="scCoachCard" style="display:none">
+      <h2>🔑 パスワード(コーチだけ)</h2>
+      <div id="scPassList"></div>
+    </div>
+  </div>
+  <div class="oo1-card">
+    <h2>📖 なぜ踵なのか</h2>
+    <p class="sc-p">ジャンプシュートは、踵に体重を乗せたまま、お尻を後ろに引いてしゃがみます。動き始めは股関節からです。</p>
+    <p class="sc-p">膝から先に動くと、膝が前に出て体重がつま先に乗ります。そうなると脚の力がボールに伝わらず、腕で飛ばすシュートになります。</p>
+    <p class="sc-p"><b>動き始め</b>: しゃがみ始めで股関節と膝のどちらが先に動いたかを出します。「股関節から」か「同時」なら合格です。<br><b>踵</b>: しゃがんでいる間の足の傾きを出します。踵がつま先より上がっていたら「浮いている」です。<br>赤い点線は踵の後ろから真上に引いた線です。一番沈んだときに、お尻がこの線より後ろに来ていれば、踵に乗れています。</p>
+  </div>
+</div>
 <div class="main-pane" id="pane-video">
   <div class="vid-help">各動画の「✎」で名称とURLを編集できます。URLを入れると「▶」でアプリ内再生されます。（チーム全員で共有）</div>
   <div class="vid-tabs">
@@ -2178,6 +2233,7 @@ function setMainTab(t){
   if(t==='roster'){ loadRoster().then(renderRoster); }
   if(t==='score'){ loadScores().then(renderScoreList); }
   if(t==='hc'){ hcOpen(); }
+  if(t==='shoot'){ scOpen(); }
   if(t==='bbs') {
     document.getElementById('bUnlockedContent').style.display = 'none';
     document.getElementById('bLockScreen').style.display = 'none';
@@ -3843,6 +3899,183 @@ setTimeout(async()=>{
 },3000);
 pushUpdateUI();
 pushClearBadge();
+/* ===== シュートチェック(横から撮ったジャンプシュートを骨格で判定し、選手ごとにDriveへ残す) ===== */
+(function(){
+const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MODEL='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+const DRILL={'膝から':'GbTDQKbKAgs'}; // 判定がダメだった時にやる練習(YouTube)
+const LN=[[11,12],[11,23],[12,24],[23,24],[11,13],[13,15],[12,14],[14,16],[23,25],[25,27],[27,29],[29,31],[27,31],[24,26],[26,28],[28,30],[30,32],[28,32]];
+const $=id=>document.getElementById(id);
+let me=null, pass='', list=[], sel=[], vids={}, last=null, lmP=null;
+const isCoach=()=>typeof bCoachPass!=='undefined'&&!!bCoachPass;
+const auth=()=>isCoach()?{coach:bCoachPass}:{pass};
+async function api(o,post){
+  const q=Object.assign({pid:me},auth(),o);
+  const r=post?await fetch(BBS_API,{method:'POST',body:JSON.stringify(q)}):await fetch(BBS_API+'?'+new URLSearchParams(q));
+  return r.json();
+}
+// 骨格の読み取り(銀座トレーニングカルテと同じ。GPUで20秒以内に準備できなければCPU)
+function getLM(){
+  return lmP||(lmP=(async()=>{
+    const M=await import(MP+'/vision_bundle.mjs'), fs=await M.FilesetResolver.forVisionTasks(MP+'/wasm');
+    const mk=d=>M.PoseLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'IMAGE',numPoses:1});
+    try{ return await Promise.race([mk('GPU'),new Promise((_,ng)=>setTimeout(()=>ng(new Error('timeout')),20000))]); }catch(e){ return await mk('CPU'); }
+  })().catch(e=>{ lmP=null; throw e; }));
+}
+async function series(v){
+  const lm=await getLM(), out=[], k=Math.min(1,480/v.videoWidth), cv=document.createElement('canvas'), cx=cv.getContext('2d');
+  cv.width=Math.round(v.videoWidth*k); cv.height=Math.round(v.videoHeight*k);
+  for(let t=0;t<v.duration;t+=1/30){
+    v.currentTime=t; await new Promise(r=>v.onseeked=r);
+    cx.drawImage(v,0,0,cv.width,cv.height);
+    const r=lm.detect(cv); out.push({t,p:r.landmarks&&r.landmarks[0]||null});
+    $('scSt').textContent=`読み取り中 ${Math.round(t/v.duration*100)}%`;
+  }
+  return out;
+}
+const med=a=>{const b=[...a].sort((x,y)=>x-y);return b[Math.floor(b.length/2)]};
+const sm=a=>a.map((_,k)=>med(a.slice(Math.max(0,k-2),k+3))); // 前後2コマで読み取りの揺れをならす
+function ang(a,b,c,ar){const x1=(a.x-b.x)*ar,y1=a.y-b.y,x2=(c.x-b.x)*ar,y2=c.y-b.y;return Math.acos(Math.max(-1,Math.min(1,(x1*x2+y1*y2)/Math.hypot(x1,y1)/Math.hypot(x2,y2))))*180/Math.PI}
+function judge(S,ar){
+  const F=S.filter(f=>f.p); if(F.length<30) return {err:'体が映っていません。頭から足の先まで入れて撮ってください'};
+  // 横から撮れているか: 肩幅が胴の長さの25%を超えたら正面寄り
+  const side=med(F.slice(0,10).map(f=>Math.abs(f.p[11].x-f.p[12].x)*ar/Math.abs((f.p[11].y+f.p[12].y)/2-(f.p[23].y+f.p[24].y)/2)));
+  if(side>0.25) return {err:'正面か斜めから撮った動画です。真横から撮り直してください'};
+  const vis=i=>F.reduce((s,f)=>s+f.p[i].visibility,0);
+  const [sh,hp,kn,an,he,to]=vis(23)+vis(25)+vis(27)>=vis(24)+vis(26)+vis(28)?[11,23,25,27,29,31]:[12,24,26,28,30,32];
+  const ys=i=>sm(F.map(f=>f.p[i].y));
+  const ank=ys(an), toe=ys(to), legLen=med(F.slice(0,15).map(f=>Math.abs(f.p[hp].y-f.p[an].y))), ank0=med(ank.slice(0,15)), toe0=med(toe.slice(0,15));
+  const hip=sm(F.map(f=>ang(f.p[sh],f.p[hp],f.p[kn],ar))), knee=sm(F.map(f=>ang(f.p[hp],f.p[kn],f.p[an],ar)));
+  // 動き始め: 最初の0.5秒(立っている間)から12度以上変わった状態が3コマ続いた最初のコマ
+  const startOf=a=>{const b=med(a.slice(0,15)); for(let i=0;i<a.length-2;i++) if([0,1,2].every(j=>Math.abs(a[i+j]-b)>12)) return i; return null;};
+  const iH=startOf(hip), iK=startOf(knee), i0=Math.min(iH??1e9,iK??1e9);
+  // 跳んだコマ: 動き始めの後、足首とつま先の両方が脚の長さの12%以上上がった状態が3コマ続いた最初のコマ。無ければ動き始めから2秒
+  let end=i0<1e9?Math.min(F.length,i0+60):F.length;
+  for(let i=(i0<1e9?i0:0);i<F.length-2;i++) if([0,1,2].every(j=>Math.min(ank0-ank[i+j],toe0-toe[i+j])>0.12*legLen)){ end=i; break; }
+  const W=F.slice(0,Math.max(end,1)), kw=knee.slice(0,W.length), di=kw.indexOf(Math.min(...kw));
+  const tH=iH!=null&&iH<end?F[iH].t:null, tK=iK!=null&&iK<end?F[iK].t:null;
+  let first;
+  if(tH==null&&tK==null) first={v:'',why:'しゃがむ動きが見つかりません'};
+  else if(Math.min(tH??99,tK??99)<0.5) first={v:'',why:'動き始めが映っていません。1秒止まってから打ってください'};
+  else{
+    const why=`股関節 ${tH==null?'—':tH.toFixed(2)+'秒'} / 膝 ${tK==null?'—':tK.toFixed(2)+'秒'}`;
+    if(tH!=null&&tK!=null&&Math.abs(tH-tK)<=0.05) first={v:'同時',ok:true,why};
+    else if(tK==null||(tH!=null&&tH<tK)) first={v:'股関節から',ok:true,why};
+    else first={v:'膝から',ok:false,why};
+  }
+  // 踵: 足の傾き(踵がつま先より上なら+)。しゃがみ始め〜一番深いコマの中央値。15度を超えたら浮いている
+  const tilt=f=>Math.atan2(f.p[to].y-f.p[he].y,Math.abs(f.p[to].x-f.p[he].x)*ar)*180/Math.PI;
+  const tl=med(W.slice(Math.min(i0<1e9?i0:0,di),di+1).map(tilt));
+  const heel={v:tl>15?'浮いている':'ついている',ok:tl<=15,why:`足の傾き ${tl.toFixed(0)}度(15度を超えたら浮いている)`};
+  return {F,deep:W[di],t0:Math.max(0,(i0<1e9?F[i0].t:0)-0.6),t1:Math.min(F[F.length-1].t,(W[W.length-1]||W[0]).t+0.8),first,heel,he};
+}
+function drawPose(g,W,H,p,he){
+  if(!p) return;
+  const lw=Math.max(3,W/180); g.lineCap='round'; g.lineWidth=lw; g.strokeStyle='rgba(30,90,200,.95)';
+  LN.forEach(([a,b])=>{ if(p[a].visibility<.4||p[b].visibility<.4) return; g.beginPath(); g.moveTo(p[a].x*W,p[a].y*H); g.lineTo(p[b].x*W,p[b].y*H); g.stroke(); });
+  g.setLineDash([lw*3,lw*2]); g.strokeStyle='#ff2a2a'; g.beginPath(); g.moveTo(p[he].x*W,p[he].y*H); g.lineTo(p[he].x*W,0); g.stroke(); g.setLineDash([]);
+}
+const row=(t,x)=>`<div class="sc-row">${t}: <b class="${x.v?(x.ok?'sc-ok':'sc-ng'):''}">${esc(x.v||'判定できません')}</b><div class="sc-why">${esc(x.why)}</div>${DRILL[x.v]?`<div class="sc-drill">この練習をやろう<iframe src="https://www.youtube.com/embed/${DRILL[x.v]}" allowfullscreen></iframe></div>`:''}</div>`;
+// 跳ぶ前後の数秒を、骨格の線を重ねて小さい動画にする(Driveに置くのはこれだけ)
+async function clip(v,r){
+  const k=Math.min(1,480/Math.max(v.videoWidth,v.videoHeight)), c=document.createElement('canvas'); c.width=Math.round(v.videoWidth*k); c.height=Math.round(v.videoHeight*k);
+  const g=c.getContext('2d'), types=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'], mime=types.find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t));
+  if(!mime) throw new Error('この端末では動画を作れません');
+  const rec=new MediaRecorder(c.captureStream(30),{mimeType:mime,videoBitsPerSecond:1200000}), parts=[];
+  rec.ondataavailable=e=>e.data.size&&parts.push(e.data);
+  const near=t=>r.F.reduce((a,b)=>Math.abs(b.t-t)<Math.abs(a.t-t)?b:a);
+  v.currentTime=r.t0; await new Promise(x=>v.onseeked=x);
+  const done=new Promise(x=>rec.onstop=x); rec.start();
+  await v.play();
+  await new Promise(fin=>{ const tick=()=>{ g.drawImage(v,0,0,c.width,c.height); drawPose(g,c.width,c.height,near(v.currentTime).p,r.he); if(v.currentTime>=r.t1||v.ended){ v.pause(); fin(); } else requestAnimationFrame(tick); }; tick(); });
+  rec.stop(); await done;
+  return new Blob(parts,{type:mime.split(';')[0]});
+}
+window.scPicked=async inp=>{
+  const file=inp.files[0]; inp.value=''; if(!file) return;
+  last=null; $('scRes').innerHTML=''; $('scSaveBtn').style.display='none'; $('scC').style.display='none';
+  const st=$('scSt'); st.textContent='準備中…(初回は少しかかります)';
+  try{
+    const v=document.createElement('video'); v.muted=true; v.playsInline=true; v.src=URL.createObjectURL(file);
+    await new Promise((ok,ng)=>{v.onloadeddata=ok; v.onerror=()=>ng(new Error('動画を開けません'));});
+    if(!isFinite(v.duration)){ v.currentTime=1e9; await new Promise(r=>v.ontimeupdate=r); v.ontimeupdate=null; }
+    const r=judge(await series(v),v.videoWidth/v.videoHeight);
+    if(r.err){ st.textContent=r.err; return; }
+    v.currentTime=r.deep.t; await new Promise(x=>v.onseeked=x);
+    const c=$('scC'), k=Math.min(1,1080/Math.max(v.videoWidth,v.videoHeight)); c.width=Math.round(v.videoWidth*k); c.height=Math.round(v.videoHeight*k);
+    const g=c.getContext('2d'); g.drawImage(v,0,0,c.width,c.height); drawPose(g,c.width,c.height,r.deep.p,r.he); c.style.display='block';
+    $('scRes').innerHTML=row('動き始め',r.first)+row('踵',r.heel);
+    st.textContent='一番沈んだところ'; last={v,r}; $('scSaveBtn').style.display='';
+  }catch(e){ st.textContent='読み取れませんでした: '+e.message+'(ネットにつながっている必要があります)'; }
+};
+window.scSave=async()=>{
+  if(!last) return; const b=$('scSaveBtn'); b.disabled=true; b.textContent='動画を作っています…';
+  try{
+    const blob=await clip(last.v,last.r);
+    b.textContent='保存中…';
+    const b64=await new Promise((ok,ng)=>{ const fr=new FileReader(); fr.onload=()=>ok(String(fr.result).split(',')[1]); fr.onerror=ng; fr.readAsDataURL(blob); });
+    const p=(roster||[]).find(x=>x.id===me), d=new Date(), date=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    const meta=JSON.stringify({first:last.r.first,heel:last.r.heel});
+    const j=await api({action:'sc_upload',name:p?p.name:'',b64,mime:blob.type,date,meta},true);
+    if(!j.ok) throw new Error(j.err||'');
+    vids[j.id]=URL.createObjectURL(blob); toast('記録しました'); last=null; b.style.display='none';
+    await loadList(); sel=[list[1]&&list[1].id,list[0].id].filter(Boolean); render();
+  }catch(e){ toast('⚠️ 保存できませんでした。電波の良い場所でもう一度押してください'); }
+  b.disabled=false; b.textContent='💾 記録する';
+};
+async function loadList(){ const j=await api({action:'sc_list'}); list=(j.list||[]).sort((a,b)=>b.ts-a.ts); }
+async function vidUrl(id){
+  if(vids[id]) return vids[id];
+  const j=await api({action:'sc_video',id}); if(!j.ok) return '';
+  const bin=atob(j.b64), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
+  return vids[id]=URL.createObjectURL(new Blob([u],{type:j.mime}));
+}
+const metaOf=x=>{ try{ return JSON.parse(x.meta)||{}; }catch(e){ return {}; } };
+const short=m=>`${m.first&&m.first.v||'—'} / 踵${m.heel&&m.heel.v||'—'}`;
+async function render(){
+  const L=$('scList');
+  L.innerHTML=list.length?list.map(x=>`<div class="sc-item"><span class="sc-d">${esc(x.date)}<br><span class="sc-why">${esc(short(metaOf(x)))}</span></span><button class="${sel.includes(x.id)?'on':''}" onclick="scSel('${x.id}')">くらべる</button><button onclick="scDel('${x.id}')">消す</button></div>`).join(''):'<div class="b-empty" style="padding:6px 0">まだ記録がありません。</div>';
+  const C=$('scCmp'), two=sel.map(id=>list.find(x=>x.id===id)).filter(Boolean).sort((a,b)=>a.ts-b.ts);
+  if(!two.length){ C.innerHTML='<div class="b-empty" style="padding:6px 0">記録の「くらべる」を2つ押すと、ここに並びます。</div>'; return; }
+  C.innerHTML=`<div class="sc-two">${two.map(x=>`<div><video id="scV_${x.id}" playsinline muted controls preload="metadata"></video><div class="sc-cap">${esc(x.date)}<br>${esc(short(metaOf(x)))}</div></div>`).join('')}</div>`+(two.length>1?'<button class="hc-go" style="margin-top:10px" onclick="scPlayBoth()">▶ 2つ同時に再生</button>':'');
+  for(const x of two){ const u=await vidUrl(x.id), el=$('scV_'+x.id); if(el&&u) el.src=u; }
+}
+window.scSel=id=>{ sel=sel.includes(id)?sel.filter(x=>x!==id):sel.concat(id).slice(-2); render(); };
+window.scPlayBoth=()=>document.querySelectorAll('.sc-two video').forEach(v=>{ v.currentTime=0; v.play(); });
+window.scDel=async id=>{
+  if(!confirm('この記録と動画を消します。よろしいですか?')) return;
+  const j=await api({action:'sc_delete',id}); if(!j.ok){ toast('⚠️ 消せませんでした'); return; }
+  sel=sel.filter(x=>x!==id); await loadList(); render();
+};
+function renderMe(){
+  const box=$('scMeChips'), L=roster||[];
+  box.innerHTML=L.length?L.map(p=>`<span class="oo1-chip ${p.id===me?'on':''}" onclick="scPickMe('${p.id}')">${esc(p.name)}</span>`).join(''):'<div class="b-empty" style="padding:6px 0">メンバーが未登録です。</div>';
+  $('scPassBox').style.display=isCoach()?'none':''; $('scLoginHint').textContent=isCoach()?'コーチモード: 名前を押すと、その子の記録を開きます。':'自分の記録は、自分とコーチだけが見られます。';
+}
+window.scPickMe=id=>{ me=id; renderMe(); if(isCoach()) scLogin(); };
+window.scLogin=async()=>{
+  if(!me){ toast('自分の名前を選んでください'); return; }
+  pass=$('scPass').value.trim();
+  let j; try{ j=await api({action:'sc_auth'}); }catch(e){ toast('⚠️ 通信できませんでした'); return; }
+  if(!j.ok){ toast('パスワードが違います。コーチに確認してください'); return; }
+  const p=(roster||[]).find(x=>x.id===me);
+  $('scWho').textContent='🏀 '+(p?p.name:''); $('scLogin').style.display='none'; $('scMain').style.display='';
+  $('scWho').insertAdjacentHTML('beforeend',' <button class="sc-mini" style="margin-left:auto" onclick="scSwitch()">切り替え</button>');
+  $('scList').innerHTML='<div class="b-empty" style="padding:6px 0">読み込み中…</div>';
+  vids={}; await loadList(); sel=list.slice(0,2).map(x=>x.id); render(); renderPass();
+};
+window.scSwitch=()=>{ me=null; pass=''; list=[]; sel=[]; $('scPass').value=''; $('scMain').style.display='none'; $('scLogin').style.display=''; renderMe(); };
+async function renderPass(){
+  const card=$('scCoachCard'); card.style.display=isCoach()?'':'none'; if(!isCoach()) return;
+  const j=await api({action:'sc_passes'}), P=j.passes||{};
+  $('scPassList').innerHTML=(roster||[]).map(p=>`<div class="sc-item"><span class="sc-d">${esc(p.name)}</span><span>${P[p.id]?esc(P[p.id]):'未設定'}</span><button onclick="scSetPass('${p.id}')">${P[p.id]?'変える':'作る'}</button></div>`).join('');
+}
+window.scSetPass=async pid=>{
+  const np=String(Math.floor(1000+Math.random()*9000)), j=await api({action:'sc_setpass',pid,newpass:np});
+  if(!j.ok){ toast('⚠️ 保存できませんでした'); return; } renderPass();
+};
+window.scOpen=async()=>{ if(!roster) await loadRoster(); if($('scMain').style.display==='none') renderMe(); else renderPass(); };
+})();
 </script>
 </body>
 </html>
