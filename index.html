@@ -793,10 +793,11 @@ async function bDataSave(key, value){
   <div class="oo1-card" id="scLogin">
     <h2>🙋 自分の名前</h2>
     <div class="oo1-chips" id="scMeChips"><div class="b-empty" style="padding:6px 0">読み込み中…</div></div>
-    <div id="scPassBox">
-      <label class="oo1-fl">パスワード(コーチにもらった4けた)</label>
+    <div id="scPassBox" style="display:none">
+      <label class="oo1-fl" id="scPassLbl">パスワード(数字4けた)</label>
       <input id="scPass" class="sc-in" type="password" inputmode="numeric" maxlength="4" autocomplete="off">
-      <button class="hc-go" style="margin-top:10px" onclick="scLogin()">開く</button>
+      <input id="scPass2" class="sc-in" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="もう一度" style="display:none;margin-top:8px">
+      <button class="hc-go" style="margin-top:10px" id="scGo" onclick="scLogin()">開く</button>
     </div>
     <div class="b-hint" id="scLoginHint">自分の記録は、自分とコーチだけが見られます。</div>
   </div>
@@ -826,7 +827,7 @@ async function bDataSave(key, value){
     <h2>📖 なぜ踵なのか</h2>
     <p class="sc-p">ジャンプシュートは、踵に体重を乗せたまま、お尻を後ろに引いてしゃがみます。動き始めは股関節からです。</p>
     <p class="sc-p">膝から先に動くと、膝が前に出て体重がつま先に乗ります。そうなると脚の力がボールに伝わらず、腕で飛ばすシュートになります。</p>
-    <p class="sc-p"><b>動き始め</b>: しゃがみ始めで股関節と膝のどちらが先に動いたかを出します。「股関節から」か「同時」なら合格です。<br><b>踵</b>: しゃがんでいる間の足の傾きを出します。踵がつま先より上がっていたら「浮いている」です。<br>赤い点線は踵の後ろから真上に引いた線です。一番沈んだときに、お尻がこの線より後ろに来ていれば、踵に乗れています。</p>
+    <p class="sc-p"><b>動き始め</b>: しゃがみ始めで股関節と膝のどちらが先に動いたかを出します。「股関節から」か「同時」なら合格です。<br><b>連動の順番</b>: 脚が伸び始めた時と、腕(肘)が伸び始めた時の差を出します。脚が先で、0.25秒以内に腕が続けば合格です。腕が先なら、腕で飛ばしています。<br><b>踵</b>: しゃがんでいる間の足の傾きを出します。踵がつま先より上がっていたら「浮いている」です。<br>赤い点線は踵の後ろから真上に引いた線です。一番沈んだときに、お尻がこの線より後ろに来ていれば、踵に乗れています。</p>
   </div>
 </div>
 <div class="main-pane" id="pane-video">
@@ -3906,7 +3907,7 @@ const MODEL='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pos
 const DRILL={'膝から':'GbTDQKbKAgs'}; // 判定がダメだった時にやる練習(YouTube)
 const LN=[[11,12],[11,23],[12,24],[23,24],[11,13],[13,15],[12,14],[14,16],[23,25],[25,27],[27,29],[29,31],[27,31],[24,26],[26,28],[28,30],[30,32],[28,32]];
 const $=id=>document.getElementById(id);
-let me=null, pass='', list=[], sel=[], vids={}, last=null, lmP=null;
+let isNew=false, me=null, pass='', list=[], sel=[], vids={}, last=null, lmP=null;
 const isCoach=()=>typeof bCoachPass!=='undefined'&&!!bCoachPass;
 const auth=()=>isCoach()?{coach:bCoachPass}:{pass};
 async function api(o,post){
@@ -3967,7 +3968,22 @@ function judge(S,ar){
   const tilt=f=>Math.atan2(f.p[to].y-f.p[he].y,Math.abs(f.p[to].x-f.p[he].x)*ar)*180/Math.PI;
   const tl=med(W.slice(Math.min(i0<1e9?i0:0,di),di+1).map(tilt));
   const heel={v:tl>15?'浮いている':'ついている',ok:tl<=15,why:`足の傾き ${tl.toFixed(0)}度(15度を超えたら浮いている)`};
-  return {F,deep:W[di],t0:Math.max(0,(i0<1e9?F[i0].t:0)-0.6),t1:Math.min(F[F.length-1].t,(W[W.length-1]||W[0]).t+0.8),first,heel,he};
+  // 連動の順番: 一番沈んだ後に膝が伸び始めたコマと、肘が伸び始めたコマ(一番曲がった所から15度以上伸びて3コマ続く)の差
+  const vA=i=>vis(i);
+  const [as,ae,aw]=vA(13)+vA(15)>=vA(14)+vA(16)?[11,13,15]:[12,14,16];
+  const elb=sm(F.map(f=>ang(f.p[as],f.p[ae],f.p[aw],ar)));
+  const after=(a,from,to,d)=>{ for(let i=from;i<Math.min(a.length-2,to);i++) if([0,1,2].every(j=>a[i+j]-a[from]>d)) return i; return null; };
+  let chain;
+  if(di<1||!first.v) chain={v:'',why:'しゃがむ動きが見つかりません'};
+  else{
+    const iL=after(knee,di,F.length,8), lo=Math.max(0,di-15), hi=Math.min(F.length,end+20), ew=elb.slice(lo,hi), em=lo+ew.indexOf(Math.min(...ew)), iA=after(elb,em,hi,15);
+    if(iL==null||iA==null) chain={v:'',why:'脚か腕の伸びが映っていません。投げ終わるまで撮ってください'};
+    else{
+      const g=F[iA].t-F[iL].t, why=`脚 ${F[iL].t.toFixed(2)}秒 → 腕 ${F[iA].t.toFixed(2)}秒(差 ${g>=0?'+':''}${g.toFixed(2)}秒)`;
+      chain=g<-0.03?{v:'腕が先',ok:false,why}:g>0.25?{v:'間があく',ok:false,why:why+'。脚の力が腕に乗る前に切れています'}:{v:'脚→腕',ok:true,why};
+    }
+  }
+  return {F,deep:W[di],chain,t0:Math.max(0,(i0<1e9?F[i0].t:0)-0.6),t1:Math.min(F[F.length-1].t,(W[W.length-1]||W[0]).t+0.8),first,heel,he};
 }
 function drawPose(g,W,H,p,he){
   if(!p) return;
@@ -4004,7 +4020,7 @@ window.scPicked=async inp=>{
     v.currentTime=r.deep.t; await new Promise(x=>v.onseeked=x);
     const c=$('scC'), k=Math.min(1,1080/Math.max(v.videoWidth,v.videoHeight)); c.width=Math.round(v.videoWidth*k); c.height=Math.round(v.videoHeight*k);
     const g=c.getContext('2d'); g.drawImage(v,0,0,c.width,c.height); drawPose(g,c.width,c.height,r.deep.p,r.he); c.style.display='block';
-    $('scRes').innerHTML=row('動き始め',r.first)+row('踵',r.heel);
+    $('scRes').innerHTML=row('動き始め',r.first)+row('連動の順番',r.chain)+row('踵',r.heel);
     st.textContent='一番沈んだところ'; last={v,r}; $('scSaveBtn').style.display='';
   }catch(e){ st.textContent='読み取れませんでした: '+e.message+'(ネットにつながっている必要があります)'; }
 };
@@ -4015,7 +4031,7 @@ window.scSave=async()=>{
     b.textContent='保存中…';
     const b64=await new Promise((ok,ng)=>{ const fr=new FileReader(); fr.onload=()=>ok(String(fr.result).split(',')[1]); fr.onerror=ng; fr.readAsDataURL(blob); });
     const p=(roster||[]).find(x=>x.id===me), d=new Date(), date=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-    const meta=JSON.stringify({first:last.r.first,heel:last.r.heel});
+    const meta=JSON.stringify({first:last.r.first,chain:last.r.chain,heel:last.r.heel});
     const j=await api({action:'sc_upload',name:p?p.name:'',b64,mime:blob.type,date,meta},true);
     if(!j.ok) throw new Error(j.err||'');
     vids[j.id]=URL.createObjectURL(blob); toast('記録しました'); last=null; b.style.display='none';
@@ -4031,7 +4047,7 @@ async function vidUrl(id){
   return vids[id]=URL.createObjectURL(new Blob([u],{type:j.mime}));
 }
 const metaOf=x=>{ try{ return JSON.parse(x.meta)||{}; }catch(e){ return {}; } };
-const short=m=>`${m.first&&m.first.v||'—'} / 踵${m.heel&&m.heel.v||'—'}`;
+const short=m=>`${m.first&&m.first.v||'—'} / ${m.chain&&m.chain.v||'—'} / 踵${m.heel&&m.heel.v||'—'}`;
 async function render(){
   const L=$('scList');
   L.innerHTML=list.length?list.map(x=>`<div class="sc-item"><span class="sc-d">${esc(x.date)}<br><span class="sc-why">${esc(short(metaOf(x)))}</span></span><button class="${sel.includes(x.id)?'on':''}" onclick="scSel('${x.id}')">くらべる</button><button onclick="scDel('${x.id}')">消す</button></div>`).join(''):'<div class="b-empty" style="padding:6px 0">まだ記録がありません。</div>';
@@ -4050,28 +4066,47 @@ window.scDel=async id=>{
 function renderMe(){
   const box=$('scMeChips'), L=roster||[];
   box.innerHTML=L.length?L.map(p=>`<span class="oo1-chip ${p.id===me?'on':''}" onclick="scPickMe('${p.id}')">${esc(p.name)}</span>`).join(''):'<div class="b-empty" style="padding:6px 0">メンバーが未登録です。</div>';
-  $('scPassBox').style.display=isCoach()?'none':''; $('scLoginHint').textContent=isCoach()?'コーチモード: 名前を押すと、その子の記録を開きます。':'自分の記録は、自分とコーチだけが見られます。';
+  if(isCoach()||!me) $('scPassBox').style.display='none'; $('scLoginHint').textContent=isCoach()?'コーチモード: 名前を押すと、その子の記録を開きます。':'自分の記録は、自分とコーチだけが見られます。';
 }
-window.scPickMe=id=>{ me=id; renderMe(); if(isCoach()) scLogin(); };
+// 名前を押すとパスワード欄が出る。まだ決めていない子は、ここで自分で決める
+window.scPickMe=async id=>{
+  me=id; renderMe(); if(isCoach()){ scLogin(); return; }
+  const B=$('scPassBox'), L=$('scPassLbl'); $('scPass').value=''; $('scPass2').value=''; B.style.display='none';
+  let j; try{ j=await api({action:'sc_haspass'}); }catch(e){ toast('⚠️ 通信できませんでした'); return; }
+  if(me!==id) return;
+  isNew=!j.has; L.textContent=isNew?'はじめて: 自分のパスワードを決めてください(数字4けた)':'パスワード(数字4けた)';
+  $('scPass2').style.display=isNew?'':'none'; $('scGo').textContent=isNew?'決めて開く':'開く';
+  B.style.display=''; $('scPass').focus();
+};
 window.scLogin=async()=>{
   if(!me){ toast('自分の名前を選んでください'); return; }
   pass=$('scPass').value.trim();
-  let j; try{ j=await api({action:'sc_auth'}); }catch(e){ toast('⚠️ 通信できませんでした'); return; }
-  if(!j.ok){ toast('パスワードが違います。コーチに確認してください'); return; }
+  let j;
+  if(!isCoach()&&isNew){
+    if(!/^\d{4}$/.test(pass)){ toast('数字4けたで決めてください'); return; }
+    if(pass!==$('scPass2').value.trim()){ toast('2回目が違います。同じ数字を入れてください'); return; }
+    try{ j=await api({action:'sc_initpass',newpass:pass}); }catch(e){ toast('⚠️ 通信できませんでした'); return; }
+    if(!j.ok){ toast(j.err==='exists'?'もう決めてあります。そのパスワードで開いてください':'数字4けたで決めてください'); scPickMe(me); return; }
+    isNew=false;
+  }
+  try{ j=await api({action:'sc_auth'}); }catch(e){ toast('⚠️ 通信できませんでした'); return; }
+  if(!j.ok){ toast('パスワードが違います。忘れたらコーチにリセットしてもらってください'); return; }
   const p=(roster||[]).find(x=>x.id===me);
   $('scWho').textContent='🏀 '+(p?p.name:''); $('scLogin').style.display='none'; $('scMain').style.display='';
   $('scWho').insertAdjacentHTML('beforeend',' <button class="sc-mini" style="margin-left:auto" onclick="scSwitch()">切り替え</button>');
   $('scList').innerHTML='<div class="b-empty" style="padding:6px 0">読み込み中…</div>';
   vids={}; await loadList(); sel=list.slice(0,2).map(x=>x.id); render(); renderPass();
 };
-window.scSwitch=()=>{ me=null; pass=''; list=[]; sel=[]; $('scPass').value=''; $('scMain').style.display='none'; $('scLogin').style.display=''; renderMe(); };
+window.scSwitch=()=>{ me=null; pass=''; list=[]; sel=[]; $('scPass').value=''; $('scPass2').value=''; $('scMain').style.display='none'; $('scLogin').style.display=''; renderMe(); };
 async function renderPass(){
   const card=$('scCoachCard'); card.style.display=isCoach()?'':'none'; if(!isCoach()) return;
   const j=await api({action:'sc_passes'}), P=j.passes||{};
-  $('scPassList').innerHTML=(roster||[]).map(p=>`<div class="sc-item"><span class="sc-d">${esc(p.name)}</span><span>${P[p.id]?esc(P[p.id]):'未設定'}</span><button onclick="scSetPass('${p.id}')">${P[p.id]?'変える':'作る'}</button></div>`).join('');
+  $('scPassList').innerHTML=(roster||[]).map(p=>`<div class="sc-item"><span class="sc-d">${esc(p.name)}</span><span>${P[p.id]?esc(P[p.id]):'まだ決めていない'}</span>${P[p.id]?`<button onclick="scSetPass('${p.id}')">リセット</button>`:''}</div>`).join('');
 }
+// リセットすると、その子は次に開く時に自分で決め直す
 window.scSetPass=async pid=>{
-  const np=String(Math.floor(1000+Math.random()*9000)), j=await api({action:'sc_setpass',pid,newpass:np});
+  if(!confirm('この子のパスワードを消します。次に開く時に、本人が決め直します。')) return;
+  const j=await api({action:'sc_setpass',pid,newpass:''});
   if(!j.ok){ toast('⚠️ 保存できませんでした'); return; } renderPass();
 };
 window.scOpen=async()=>{ if(!roster) await loadRoster(); if($('scMain').style.display==='none') renderMe(); else renderPass(); };
