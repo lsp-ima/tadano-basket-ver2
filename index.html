@@ -3482,7 +3482,7 @@ const HC_SETS=[
    cols:[['回数','']], rows:[['両手タップ',['tap2']],['片手タップ 右手',['tap1_r']],['片手タップ 左手',['tap1_l']],['アーチシュート',['arch']],['ハンドラップ 右手',['wrap_r']],['ハンドラップ 左手',['wrap_l']],['リバウンドキャッチ',['rebound']],['片手タップ(右左の区別なし)',['tap1'],'old'],['ハンドラップ(右左の区別なし)',['wrap'],'old']]},
   // chk:true=回数を入れず「やった/やらない」だけを記録するセット。def は最初の設定(s=秒, r=回)
   {id:'drib',tab:'5分ドリブル',chk:true,sec:20,video:'oADaM2L1YLc',vtitle:'5分間のドリブル練習(英語)',
-   hint:'動画の順にやるドリブル練習です。回数は入力しません。やった種目だけ「やった」を押します。',
+   hint:'動画の順にやるドリブル練習です。やった種目だけ「やった」を押します。決めた秒数・回数も一緒に記録されます。',
    how:['自分の名前を選びます。','種目ごとに「秒」か「回」を選び、数字を自分で決めます。決めた数字は次に開いたときも残ります。','「秒」にした種目は、タイマーで選んでスタート。「回」にした種目は、自分で数えます。','終わったら「やった」を押して、最後に「記録する」。'],
    tips:'<b>コツ</b>　腰を落としたまま、ボールが動く方へ体重も移します。足の間を通すときは、足を肩幅より広く開きます。',
    cols:[['','']], rows:[['強くつくドリブル 右手',['d5_pound_r'],'','つく<br>右'],['強くつくドリブル 左手',['d5_pound_l'],'','つく<br>左'],['その場でクロスオーバー',['d5_cross'],'','クロス'],['1回ついて、指先で低く速いクロス',['d5_jolt'],'','つく+<br>指先'],['指先のクロスだけを連続',['d5_jolt2'],'','指先<br>連続'],['つく→足の間→背中の後ろ(左右それぞれ)',['d5_pbb'],'','足の間<br>背中'],['足を前後に入れかえながら足の間',['d5_split'],'','入れ<br>かえ'],['進みながらクロスオーバー',['d5_mcross'],'','進む<br>クロス'],['進みながら足の間',['d5_mbtw'],'','進む<br>足の間'],['クロスオーバーと足の間を交互に',['d5_mix'],'','交互']],
@@ -3542,9 +3542,9 @@ async function hcAggPut(pid){
 }
 function hcParse(pid,v){
   let a=[]; try{ a=v?JSON.parse(v):[]; }catch(e){ a=[]; }
-  return (Array.isArray(a)?a:[]).map(x=>({id:pid+'_'+x[3]+'_'+x[0], pid, ev:x[0], n:x[1], d:x[2], ts:x[3]}));
+  return (Array.isArray(a)?a:[]).map(x=>({id:pid+'_'+x[3]+'_'+x[0], pid, ev:x[0], n:x[1], d:x[2], ts:x[3], c:x[4]}));
 }
-function hcPack(pid){ return JSON.stringify(hcRecs.filter(r=>r.pid===pid).map(r=>[r.ev,r.n,r.d,r.ts])); }
+function hcPack(pid){ return JSON.stringify(hcRecs.filter(r=>r.pid===pid).map(r=>r.c?[r.ev,r.n,r.d,r.ts,r.c]:[r.ev,r.n,r.d,r.ts])); }
 async function hcLoad(){
   // まとめは4つのキー(hc_s0〜3)に分ける。1本にすると5万字を超えて分割保存になり、読み損ねた時に他の人の分が消えた。1人1キーを24回読むのはGASが遅くて使えない
   const seq=++hcSeq, me=hcMe; let err=false;
@@ -3567,10 +3567,10 @@ async function hcLoad(){
 }
 // 前回読んだ記録を端末に残し、開いた瞬間はそれを出す(読み終わったら差し替える)
 let hcReady=false, hcMineFull=null;
-function hcCachePut(){ try{ localStorage.setItem('hcCache', JSON.stringify({me:hcMineFull, recs:hcRecs.map(r=>[r.pid,r.ev,r.n,r.d,r.ts])})); }catch(e){} }
+function hcCachePut(){ try{ localStorage.setItem('hcCache', JSON.stringify({me:hcMineFull, recs:hcRecs.map(r=>[r.pid,r.ev,r.n,r.d,r.ts,r.c])})); }catch(e){} }
 function hcCacheGet(){
   try{ const c=JSON.parse(localStorage.getItem('hcCache')||'null'); if(!c||!Array.isArray(c.recs)) return false;
-    hcRecs=c.recs.map(x=>({id:x[0]+'_'+x[4]+'_'+x[1], pid:x[0], ev:x[1], n:x[2], d:x[3], ts:x[4]})); hcMineFull=c.me||null; hcReady=true; return true;
+    hcRecs=c.recs.map(x=>({id:x[0]+'_'+x[4]+'_'+x[1], pid:x[0], ev:x[1], n:x[2], d:x[3], ts:x[4], c:x[5]||undefined})); hcMineFull=c.me||null; hcReady=true; return true;
   }catch(e){ return false; }
 }
 // 名前を切り替えたら、その子の全件を読む(まとめにはベストしか入っていない)
@@ -3648,11 +3648,11 @@ function hcRenderMine(){
       const last=mine.filter(r=>r.ev===ev).sort((a,b)=>b.ts-a.ts)[0], b=hcBest(hcMe,ev);
       return '<span class="c">'+(b>=0?'ベスト '+b:'-')+'<small>前回 '+(last?last.n:'-')+'</small></span>';
     }).join('')+hcPad(S,p)).join('')+'</div>';
-  const days={}; mine.forEach(r=>{ const k=r.d||''; days[k]=days[k]||{}; if(!(r.ev in days[k])||r.n>days[k][r.ev]) days[k][r.ev]=r.n; });
+  const days={}; mine.forEach(r=>{ const k=r.d||''; days[k]=days[k]||{}; if(S.chk) days[k][r.ev]=hcCLabel(r); else if(!(r.ev in days[k])||r.n>days[k][r.ev]) days[k][r.ev]=r.n; });
   const dl=Object.keys(days).sort().reverse();
   html+=hcCalHtml(days);
   if(dl.length) html+='<label class="oo1-fl" style="margin-top:14px">'+(S.chk?'日ごとの記録(まちがえたら、上の日付をその日にして直せます)':'日ごとの推移(その日のいちばん良い回数・★は自己ベスト)')+'</label><div style="overflow-x:auto"><table class="hc-all"><tr><th style="text-align:left">日付</th>'+S.evs.map(e=>'<th>'+e[2]+'</th>').join('')+'</tr>'+
-    dl.map(k=>'<tr><td class="nm">'+esc(k.slice(5).replace('-','/'))+'</td>'+S.evs.map(e=>{ const v=days[k][e[0]]; return '<td>'+(v===undefined?'<span style="color:var(--muted);font-weight:500">-</span>':S.chk?'<span style="color:var(--accent)">✓</span>':v+(v===hcBest(hcMe,e[0])?'<span style="color:var(--accent)">★</span>':''))+'</td>'; }).join('')+'</tr>').join('')+'</table></div>';
+    dl.map(k=>'<tr><td class="nm">'+esc(k.slice(5).replace('-','/'))+'</td>'+S.evs.map(e=>{ const v=days[k][e[0]]; return '<td>'+(v===undefined?'<span style="color:var(--muted);font-weight:500">-</span>':S.chk?'<span style="color:var(--accent)">'+v+'</span>':v+(v===hcBest(hcMe,e[0])?'<span style="color:var(--accent)">★</span>':''))+'</td>'; }).join('')+'</tr>').join('')+'</table></div>';
   const hist=[...mine].sort((a,b)=>b.ts-a.ts).slice(0,12);
   if(hist.length&&!S.chk) html+='<label class="oo1-fl" style="margin-top:14px">最近の入力(まちがえたら✕で消せます)</label>'+hist.map(r=>'<div class="hc-row"><span style="font-size:12px;color:var(--muted);width:44px">'+esc((r.d||'').slice(5).replace('-','/'))+'</span><span class="n">'+esc(hcEvName(r.ev))+'</span><span class="v">'+r.n+'回</span><button class="x" onclick="hcDel(\''+r.id+'\')">✕</button></div>').join('');
   box.innerHTML=html;
@@ -3669,7 +3669,7 @@ function hcCalHtml(days){
   g+='</div>';
   const cnt=Object.keys(days).filter(k=>k.slice(0,7)===hcCalYM).length;
   let detail='';
-  if(hcCalSel&&days[hcCalSel]) detail='<div class="hc-day"><b>'+(+hcCalSel.slice(5,7))+'/'+(+hcCalSel.slice(8,10))+' の記録</b><br>'+hcSetObj().evs.filter(e=>e[0] in days[hcCalSel]).map(e=>hcSetObj().chk?'✓ '+esc(e[1]):esc(e[1])+' <b>'+days[hcCalSel][e[0]]+'回</b>').join(hcSetObj().chk?'<br>':'　')+'</div>';
+  if(hcCalSel&&days[hcCalSel]) detail='<div class="hc-day"><b>'+(+hcCalSel.slice(5,7))+'/'+(+hcCalSel.slice(8,10))+' の記録</b><br>'+hcSetObj().evs.filter(e=>e[0] in days[hcCalSel]).map(e=>hcSetObj().chk?esc(e[1])+' <b>'+days[hcCalSel][e[0]]+'</b>':esc(e[1])+' <b>'+days[hcCalSel][e[0]]+'回</b>').join(hcSetObj().chk?'<br>':'　')+'</div>';
   return '<div class="hc-cal-head"><button onclick="hcCalMove(-1)">‹</button><b>'+y+'年'+m+'月 <span style="font-size:11.5px;color:var(--muted);font-weight:700">練習した日 '+cnt+'日</span></b><button onclick="hcCalMove(1)">›</button></div>'+g+detail;
 }
 function hcCalMove(k){
@@ -3690,6 +3690,8 @@ function hcHowto(){
   showModal('<video src="hc-howto.mp4#t=0.5" controls playsinline preload="metadata" style="width:100%;max-height:72vh;border-radius:10px;background:#000"></video><div class="vl-mbtns"><button class="ok" onclick="closeModal()">閉じる</button></div>');
 }
 // ---- やった/やらないのセット ----
+// 記録の5つ目(c)は、その時に決めていた数字。's35'=35秒, 'r10'=10回。無い記録(2026-12-22の最初の版)は✓で出す
+function hcCLabel(r){ const m=/^([sr])(\d+)$/.exec(r.c||''); return m?m[2]+(m[1]==='s'?'秒':'回'):'✓'; }
 let hcChkDraft={}; // まだ保存していない変更 {種目:true/false}
 // 秒・回の設定は1人1キー(hc_cfg_<選手ID>)。端末にも残し、送れていない変更は次に開いた時に送り直す
 let hcCfg={}, hcCfgT=null, hcCfgQ=Promise.resolve();
@@ -3727,6 +3729,7 @@ function hcCfgSet(ev,mode,val){
   const c=[m,Math.min(hi,Math.max(lo,n))], pid=hcMe, d=hcCfgLS('hcCfgD_'+pid);
   hcCfg[ev]=c; d[ev]=c; safeLSset('hcCfgD_'+pid, JSON.stringify(d));
   if(m==='s'&&!hcTimer) hcEv=ev;
+  if(!hcBusy&&hcChkSaved(ev)&&hcChkDraft[ev]!==false){ if(hcChkSame(ev)) delete hcChkDraft[ev]; else{ hcChkDraft[ev]=true; toast('「記録する」を押すと、記録の数字も変わります'); } }
   hcCfgRefresh();
   clearTimeout(hcCfgT); hcCfgT=setTimeout(()=>hcCfgFlush(pid),1200);
 }
@@ -3740,6 +3743,7 @@ function hcChkHtml(S){
     '<div class="cf"><input type="number" inputmode="numeric" aria-label="'+e[1]+'の数字" onchange="hcCfgSet(\''+e[0]+'\',null,this.value)"><button data-m="s" onclick="hcCfgSet(\''+e[0]+'\',\'s\')">秒</button><button data-m="r" onclick="hcCfgSet(\''+e[0]+'\',\'r\')">回</button></div></div>'+
     '<button class="ck" onclick="hcChkTap(\''+e[0]+'\')">やった</button></div>').join('')+'</div>';
 }
+function hcChkSame(ev){ const d=document.getElementById('hcDate').value, r=hcRecs.find(x=>x.pid===hcMe&&x.ev===ev&&x.d===d); return !!r&&r.c===hcCfgOf(ev).join(''); }
 function hcChkSaved(ev){ const d=document.getElementById('hcDate').value; return hcRecs.some(r=>r.pid===hcMe&&r.ev===ev&&r.d===d) && hcMineFull===hcMe; }
 function hcChkOn(ev){ return ev in hcChkDraft?hcChkDraft[ev]:hcChkSaved(ev); }
 function hcChkSync(force){
@@ -3755,21 +3759,21 @@ function hcChkTap(ev){
   if(hcBusy) return;
   if(!hcMe||!(roster||[]).some(p=>p.id===hcMe)){ toast('先に自分の名前を選んでください'); return; }
   if(hcMineFull!==hcMe){ toast('記録を読み込み中です。少し待ってから押してください'); return; }
-  const v=!hcChkOn(ev); if(v===hcChkSaved(ev)) delete hcChkDraft[ev]; else hcChkDraft[ev]=v;
+  const v=!hcChkOn(ev); if(v===hcChkSaved(ev)&&(!v||hcChkSame(ev))) delete hcChkDraft[ev]; else hcChkDraft[ev]=v;
   hcChkSync();
 }
 async function hcSaveChk(){
   if(!hcMe||!(roster||[]).some(p=>p.id===hcMe)){ toast('自分の名前を選んでください'); return; }
   const di=document.getElementById('hcDate');
   if(!hcDateTouched||!di.value) di.value=hcToday();
-  const d=di.value, now=Date.now(), me=hcMe, evs=Object.keys(hcChkDraft);
+  const d=di.value, now=Date.now(), me=hcMe, evs=Object.keys(hcChkDraft), cs={}; evs.forEach(ev=>{ cs[ev]=hcCfgOf(ev).join(''); });
   if(d>hcToday()){ toast('未来の日付には記録できません'); return; }
   if(!evs.length){ toast('やった種目を押してください'); return; }
   const btn=document.getElementById('hcSaveBtn'); hcBusy=true; btn.disabled=true; btn.textContent='保存中…';
   try{
     let mine;
     try{ mine=hcParse(me, await hcGetStrict(hcKey(me))); }catch(e){ toast('⚠️ 通信できませんでした。もう一度押してください'); return; }
-    const next=mine.filter(r=>!(r.d===d&&evs.includes(r.ev))).concat(evs.filter(ev=>hcChkDraft[ev]).map(ev=>({id:me+'_'+now+'_'+ev, pid:me, ev, n:1, d, ts:now})));
+    const next=mine.filter(r=>!(r.d===d&&evs.includes(r.ev))).concat(evs.filter(ev=>hcChkDraft[ev]).map(ev=>({id:me+'_'+now+'_'+ev, pid:me, ev, n:1, d, ts:now, c:cs[ev]})));
     hcSeq++;
     hcRecs=hcRecs.filter(r=>r.pid!==me).concat(next); hcMineFull=me; hcReady=true;
     if(!await bDataSave(hcKey(me), hcPack(me))){ hcRecs=hcRecs.filter(r=>r.pid!==me).concat(mine); return; }
