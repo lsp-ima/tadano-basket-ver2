@@ -978,7 +978,7 @@ async function bDataSave(key, value){
   <div class="oo1-card">
     <h2>✏️ 記録する</h2>
     <label class="oo1-fl" style="margin-top:0">日付(ふだんは今日のまま。前の日の分を入れるときだけ変える)</label>
-    <input type="date" id="hcDate" class="hc-date" onchange="hcDateTouched=(this.value!==hcToday());hcChkSync()">
+    <input type="date" id="hcDate" class="hc-date" onchange="if(!this.value)this.value=hcToday();hcDateTouched=(this.value!==hcToday());hcCfgRefresh()">
     <label class="oo1-fl" id="hcInLbl">回数(やった種目だけでOK)</label>
     <div id="hcInputs"></div>
     <button class="hc-go" id="hcSaveBtn" style="margin-top:12px" onclick="hcSave()">記録する</button>
@@ -3442,7 +3442,7 @@ async function appUpdateCheck(){
   if(updChecking||document.visibilityState!=='visible') return;
   if(typeof hcTimer!=='undefined'&&hcTimer) return; // タイマー中は読み込み直さない
   const ae=document.activeElement; if(ae&&/^(INPUT|TEXTAREA)$/.test(ae.tagName)&&ae.offsetParent&&ae.value) return; // 見えている欄に入力中ならやめる
-  if([...document.querySelectorAll('#hcInputs .hc-grid input')].some(i=>i.value)||Object.keys(hcChkDraft).length) return;
+  if([...document.querySelectorAll('#hcInputs .hc-grid input')].some(i=>i.value)||hcChkPending()) return;
   const mine=Date.parse(document.lastModified); if(!mine) return;
   updChecking=true;
   try{
@@ -3634,7 +3634,7 @@ function hcRenderMe(){
   if(!list.length){ box.innerHTML='<div class="b-empty" style="padding:6px 0">メンバーが未登録です。</div>'; return; }
   box.innerHTML=list.map(p=>'<span class="oo1-chip '+(p.id===hcMe?'on':'')+'" onclick="hcPickMe(\''+p.id+'\')">'+esc(p.name)+'</span>').join('');
 }
-function hcPickMe(id){ if(hcBusy) return; if(id!==hcMe) hcChkDraft={}; hcMe=id; try{localStorage.setItem('hcMe',id);}catch(e){} hcCfgLoad(); hcRenderMe(); hcRenderMine(); hcRenderAll(); if(hcMineFull!==id) hcLoadMine(id); }
+function hcPickMe(id){ if(hcBusy) return; hcMe=id; try{localStorage.setItem('hcMe',id);}catch(e){} hcCfgLoad(); hcRenderMe(); hcRenderMine(); hcRenderAll(); if(hcMineFull!==id) hcLoadMine(id); }
 function hcBest(pid,ev){ let b=-1; hcRecs.forEach(r=>{ if(r.pid===pid&&r.ev===ev&&r.n>b) b=r.n; }); return b; }
 function hcRenderMine(){
   hcChkSync();
@@ -3692,12 +3692,21 @@ function hcHowto(){
 // ---- やった/やらないのセット ----
 // 記録の5つ目(c)は、その時に決めていた数字。's35'=35秒, 'r10'=10回。無い記録(2026-12-22の最初の版)は✓で出す
 function hcCLabel(r){ const m=/^([sr])(\d+)$/.exec(r.c||''); return m?m[2]+(m[1]==='s'?'秒':'回'):'✓'; }
-let hcChkDraft={}; // まだ保存していない変更 {種目:true/false}
+// 未保存の変更は選手・日付ごとに分離する。false=削除、文字列=記録時の秒数/回数。
+const hcChkDrafts=new Map();
+function hcChkDraftKey(pid=hcMe,d=document.getElementById('hcDate').value){ return JSON.stringify([pid,d]); }
+function hcChkDraftFor(pid=hcMe,d=document.getElementById('hcDate').value){
+  const k=hcChkDraftKey(pid,d);
+  if(!hcChkDrafts.has(k)) hcChkDrafts.set(k,{});
+  return hcChkDrafts.get(k);
+}
+function hcChkPending(){ return [...hcChkDrafts.values()].some(o=>Object.keys(o).length); }
+function hcChkCfg(ev){ const v=hcChkDraftFor()[ev]; return typeof v==='string'?[v[0],Number(v.slice(1))]:hcCfgOf(ev); }
 // 秒・回の設定は1人1キー(hc_cfg_<選手ID>)。端末にも残し、送れていない変更は次に開いた時に送り直す
 let hcCfg={}, hcCfgT=null, hcCfgQ=Promise.resolve();
 function hcCfgLS(k){ try{ return JSON.parse(localStorage.getItem(k)||'{}')||{}; }catch(e){ return {}; } }
 function hcCfgOf(ev){ const c=hcCfg[ev]; return Array.isArray(c)&&(c[0]==='s'||c[0]==='r')&&Number.isInteger(c[1])?c:HC_SETS.find(s=>s.chk&&s.def[ev]).def[ev]; }
-function hcSec(){ const S=hcSetObj(); return S.chk?(hcCfgOf(hcEv)[0]==='s'?hcCfgOf(hcEv)[1]:'-'):S.sec; }
+function hcSec(){ const S=hcSetObj(); return S.chk?(hcChkCfg(hcEv)[0]==='s'?hcChkCfg(hcEv)[1]:'-'):S.sec; }
 function hcCfgRefresh(){ hcChkSync(); if(hcSetObj().chk){ hcRenderEvChips(); if(!hcTimer) hcSetTime(hcSec()); } }
 function hcCfgLoad(){
   const pid=hcMe; hcCfg=pid?Object.assign(hcCfgLS('hcCfg_'+pid),hcCfgLS('hcCfgD_'+pid)):{}; hcCfgRefresh();
@@ -3722,21 +3731,26 @@ function hcCfgFlush(pid){
 }
 function hcCfgSet(ev,mode,val){
   if(!hcMe){ toast('先に自分の名前を選んでください'); hcChkSync(true); return; }
-  const cur=hcCfgOf(ev), m=mode||cur[0], n=val===undefined?cur[1]:Number(val), lo=m==='s'?5:1, hi=m==='s'?300:200;
+  if(hcBusy){ hcChkSync(true); return; }
+  const cur=hcChkCfg(ev), m=mode||cur[0], n=val===undefined?cur[1]:Number(val), lo=m==='s'?5:1, hi=m==='s'?300:200;
   if(!Number.isInteger(n)||n<lo||n>hi){
     if(val!==undefined){ toast((m==='s'?'秒':'回数')+'は'+lo+'〜'+hi+'で入れてください'); hcChkSync(true); return; }
   }
   const c=[m,Math.min(hi,Math.max(lo,n))], pid=hcMe, d=hcCfgLS('hcCfgD_'+pid);
   hcCfg[ev]=c; d[ev]=c; safeLSset('hcCfgD_'+pid, JSON.stringify(d));
   if(m==='s'&&!hcTimer) hcEv=ev;
-  if(!hcBusy&&hcChkSaved(ev)&&hcChkDraft[ev]!==false){ if(hcChkSame(ev)) delete hcChkDraft[ev]; else{ hcChkDraft[ev]=true; toast('「記録する」を押すと、記録の数字も変わります'); } }
+  const draft=hcChkDraftFor();
+  if(draft[ev]!==false&&(hcChkSaved(ev)||typeof draft[ev]==='string')){
+    if(hcChkSaved(ev)&&hcChkSame(ev)) delete draft[ev];
+    else{ draft[ev]=c.join(''); if(hcChkSaved(ev)) toast('「記録する」を押すと、記録の数字も変わります'); }
+  }
   hcCfgRefresh();
   clearTimeout(hcCfgT); hcCfgT=setTimeout(()=>hcCfgFlush(pid),1200);
 }
 function hcRenderChkChips(){
-  const evs=hcSetObj().evs.filter(e=>hcCfgOf(e[0])[0]==='s');
+  const evs=hcSetObj().evs.filter(e=>hcChkCfg(e[0])[0]==='s');
   if(!hcTimer&&evs.length&&!evs.some(e=>e[0]===hcEv)) hcEv=evs[0][0];
-  document.getElementById('hcEvChips').innerHTML=evs.length?evs.map(e=>'<span class="oo1-chip '+(e[0]===hcEv?'on':'')+'" onclick="if(!hcTimer){hcEv=\''+e[0]+'\';hcCfgRefresh()}">'+e[1]+' '+hcCfgOf(e[0])[1]+'秒</span>').join(''):'<div class="b-empty" style="padding:6px 0">「秒」にした種目がありません。下のメニューで選べます。</div>';
+  document.getElementById('hcEvChips').innerHTML=evs.length?evs.map(e=>'<span class="oo1-chip '+(e[0]===hcEv?'on':'')+'" onclick="if(!hcTimer){hcEv=\''+e[0]+'\';hcCfgRefresh()}">'+e[1]+' '+hcChkCfg(e[0])[1]+'秒</span>').join(''):'<div class="b-empty" style="padding:6px 0">「秒」にした種目がありません。下のメニューで選べます。</div>';
 }
 function hcChkHtml(S){
   return '<div class="hc-cks" data-set="'+S.id+'">'+S.evs.map((e,i)=>'<div class="hc-ck" id="hcIn_'+e[0]+'"><div class="nm">'+(i+1)+'. '+e[1]+
@@ -3745,11 +3759,11 @@ function hcChkHtml(S){
 }
 function hcChkSame(ev){ const d=document.getElementById('hcDate').value, r=hcRecs.find(x=>x.pid===hcMe&&x.ev===ev&&x.d===d); return !!r&&r.c===hcCfgOf(ev).join(''); }
 function hcChkSaved(ev){ const d=document.getElementById('hcDate').value; return hcRecs.some(r=>r.pid===hcMe&&r.ev===ev&&r.d===d) && hcMineFull===hcMe; }
-function hcChkOn(ev){ return ev in hcChkDraft?hcChkDraft[ev]:hcChkSaved(ev); }
+function hcChkOn(ev){ const draft=hcChkDraftFor(); return ev in draft?draft[ev]!==false:hcChkSaved(ev); }
 function hcChkSync(force){
   HC_CHK.forEach(ev=>{
     const row=document.getElementById('hcIn_'+ev); if(!row) return;
-    const on=hcChkOn(ev), c=hcCfgOf(ev), b=row.querySelector('.ck'), inp=row.querySelector('input');
+    const on=hcChkOn(ev), c=hcChkCfg(ev), b=row.querySelector('.ck'), inp=row.querySelector('input');
     b.classList.toggle('on',on); b.textContent=on?'✓ やった':'やった'; b.setAttribute('aria-pressed',on);
     row.querySelectorAll('.cf button').forEach(x=>x.classList.toggle('on',x.dataset.m===c[0]));
     if(force||document.activeElement!==inp) inp.value=c[1];
@@ -3759,29 +3773,33 @@ function hcChkTap(ev){
   if(hcBusy) return;
   if(!hcMe||!(roster||[]).some(p=>p.id===hcMe)){ toast('先に自分の名前を選んでください'); return; }
   if(hcMineFull!==hcMe){ toast('記録を読み込み中です。少し待ってから押してください'); return; }
-  const v=!hcChkOn(ev); if(v===hcChkSaved(ev)&&(!v||hcChkSame(ev))) delete hcChkDraft[ev]; else hcChkDraft[ev]=v;
-  hcChkSync();
+  const v=!hcChkOn(ev), draft=hcChkDraftFor();
+  if(v===hcChkSaved(ev)&&(!v||hcChkSame(ev))) delete draft[ev];
+  else draft[ev]=v?hcCfgOf(ev).join(''):false;
+  hcCfgRefresh();
 }
 async function hcSaveChk(){
   if(!hcMe||!(roster||[]).some(p=>p.id===hcMe)){ toast('自分の名前を選んでください'); return; }
   const di=document.getElementById('hcDate');
-  if(!hcDateTouched||!di.value) di.value=hcToday();
-  const d=di.value, now=Date.now(), me=hcMe, evs=Object.keys(hcChkDraft), cs={}; evs.forEach(ev=>{ cs[ev]=hcCfgOf(ev).join(''); });
+  if(!di.value) di.value=hcToday();
+  const d=di.value, now=Date.now(), me=hcMe, key=hcChkDraftKey(me,d), draft={...hcChkDraftFor(me,d)}, evs=Object.keys(draft);
   if(d>hcToday()){ toast('未来の日付には記録できません'); return; }
   if(!evs.length){ toast('やった種目を押してください'); return; }
   const btn=document.getElementById('hcSaveBtn'); hcBusy=true; btn.disabled=true; btn.textContent='保存中…';
   try{
     let mine;
     try{ mine=hcParse(me, await hcGetStrict(hcKey(me))); }catch(e){ toast('⚠️ 通信できませんでした。もう一度押してください'); return; }
-    const next=mine.filter(r=>!(r.d===d&&evs.includes(r.ev))).concat(evs.filter(ev=>hcChkDraft[ev]).map(ev=>({id:me+'_'+now+'_'+ev, pid:me, ev, n:1, d, ts:now, c:cs[ev]})));
+    const next=mine.filter(r=>!(r.d===d&&evs.includes(r.ev))).concat(evs.filter(ev=>draft[ev]!==false).map(ev=>({id:me+'_'+now+'_'+ev, pid:me, ev, n:1, d, ts:now, c:draft[ev]})));
     hcSeq++;
     hcRecs=hcRecs.filter(r=>r.pid!==me).concat(next); hcMineFull=me; hcReady=true;
     if(!await bDataSave(hcKey(me), hcPack(me))){ hcRecs=hcRecs.filter(r=>r.pid!==me).concat(mine); return; }
-    hcChkDraft={}; hcDateTouched=false; di.value=hcToday(); hcCalSel=d; hcCalYM=d.slice(0,7); hcCachePut();
-    hcRenderMine(); hcRenderAll(); hcAggPut(me).then(ok=>{ if(!ok) toast('⚠️ みんなの記録への反映に失敗しました。もう一度記録してください'); });
+    hcChkDrafts.delete(key); if(di.value===d){ hcDateTouched=false; di.value=hcToday(); } hcCalSel=d; hcCalYM=d.slice(0,7); hcCachePut();
+    hcCfgRefresh(); hcRenderMine(); hcRenderAll(); hcAggPut(me).then(ok=>{ if(!ok) toast('⚠️ みんなの記録への反映に失敗しました。もう一度記録してください'); });
     toast('記録しました');
   }finally{ hcBusy=false; btn.disabled=false; btn.textContent='記録する'; }
 }
+
+
 async function hcSave(){
   if(hcBusy) return;
   if(hcSetObj().chk) return hcSaveChk();
